@@ -1,0 +1,109 @@
+services:
+  db:
+    restart: unless-stopped
+    build:
+      context: ./deploy
+      dockerfile: postgres.Dockerfile
+    environment:
+      POSTGRES_DB: projectboard
+      POSTGRES_USER: projectboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U projectboard -d projectboard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    build: ./apps/backend
+    command: ["python", "-m", "projectboard.migrate"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?Set POSTGRES_RUNTIME_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    restart: unless-stopped
+    build: ./apps/backend
+    env_file:
+      - path: ./integration-secrets.env
+        required: false
+    environment:
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      GITEA_BASE_URL: ${GITEA_BASE_URL:-}
+      VERIFICATION_REQUIRED_CI_CONTEXTS: ${VERIFICATION_REQUIRED_CI_CONTEXTS:-}
+      VERIFICATION_CI_REPOSITORY_CONTEXTS: ${VERIFICATION_CI_REPOSITORY_CONTEXTS-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITEA_TOKEN: ${GITEA_TOKEN:-}
+      GITEA_OPERATOR_SUBJECTS: ${GITEA_OPERATOR_SUBJECTS:-}
+      GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      OIDC_DELEGATED_CLIENTS: ${OIDC_DELEGATED_CLIENTS:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 5
+  web:
+    restart: unless-stopped
+    build:
+      context: ./apps/web
+      args:
+        VITE_OIDC_ISSUER: ${OIDC_ISSUER:-}
+        VITE_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PROJECTBOARD_PORT:-18080}:8080"
+  repository-worker:
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-m", "projectboard.worker_health", "repository"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    build: ./apps/backend
+    command: ["python", "-m", "projectboard.reconcile"]
+    profiles: ["repository-sync"]
+    environment:
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
+      GITEA_BASE_URL: ${GITEA_BASE_URL:-}
+      GITEA_TOKEN: ${GITEA_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITEA_SYNC_INTERVAL: ${GITEA_SYNC_INTERVAL:-300}
+      GITEA_ISSUE_TOKEN: ${GITEA_ISSUE_TOKEN:-}
+      GITEA_ISSUE_SYNC_INTERVAL: ${GITEA_ISSUE_SYNC_INTERVAL:-60}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  integration-worker:
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-m", "projectboard.worker_health", "integration"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    build: ./apps/backend
+    env_file:
+      - path: ./integration-secrets.env
+        required: false
+    command: ["python", "-m", "projectboard.integration_worker"]
+    environment:
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  db-data:

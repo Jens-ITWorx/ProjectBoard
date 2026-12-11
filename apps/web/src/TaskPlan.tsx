@@ -1,0 +1,10 @@
+import {useEffect,useState} from "react";
+import {Panel} from "./Design";
+type Plan={assignee:string|null;due_date:string|null;milestone_id:string|null};
+export function TaskPlan({wid,pid,tid,token}:{wid:string;pid:string;tid:string;token:string}){
+ const [plan,setPlan]=useState<Plan|null>(null),[members,setMembers]=useState<{subject:string}[]>([]),[milestones,setMilestones]=useState<{id:string;name:string}[]>([]),[message,setMessage]=useState("");
+ const base="/api/v1/projects/"+pid+"/tasks/"+tid+"/plan";
+ async function api<T>(url:string,method="GET",body?:unknown,signal?:AbortSignal):Promise<T>{const r=await fetch(url,{method,signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r.json()}
+ useEffect(()=>{const c=new AbortController();Promise.all([api<Plan>(base,"GET",undefined,c.signal),api<{subject:string}[]>("/api/v1/workspaces/"+wid+"/planning-members","GET",undefined,c.signal),api<{id:string;name:string}[]>("/api/v1/projects/"+pid+"/roadmap","GET",undefined,c.signal)]).then(([p,m,ms])=>{setPlan(p);setMembers(m);setMilestones(ms)}).catch(e=>{if(!c.signal.aborted)setMessage(String(e))});return()=>c.abort()},[wid,pid,tid,token]);
+ return <Panel title="Task planning">{message&&<p role="status">{message}</p>}{plan&&<form onSubmit={e=>{e.preventDefault();void api(base,"PUT",plan).then(()=>setMessage("Plan saved")).catch(e=>setMessage(String(e)))}}><label>Assignee<select value={plan.assignee||""} onChange={e=>setPlan({...plan,assignee:e.target.value||null})}><option value="">Unassigned</option>{members.map(m=><option key={m.subject}>{m.subject}</option>)}</select></label><label>Deadline<input type="date" value={plan.due_date||""} onChange={e=>setPlan({...plan,due_date:e.target.value||null})}/></label><label>Milestone<select value={plan.milestone_id||""} onChange={e=>setPlan({...plan,milestone_id:e.target.value||null})}><option value="">None</option>{milestones.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><button>Save plan</button></form>}</Panel>
+}

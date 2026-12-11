@@ -1,0 +1,14 @@
+import {useEffect,useState} from "react";
+import {IssueSync} from "./IssueSync";
+type Repo={id:string;full_name:string;default_branch:string;private:boolean;provider:string};
+export function Repositories({wid,pid,token}:{wid:string;pid:string;token:string}){
+ const [rows,setRows]=useState<Repo[]>([]),[linked,setLinked]=useState<Repo[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState("");
+ const [provider,setProvider]=useState("gitea");
+ const [activity,setActivity]=useState<{repository_id:string;kind:string;external_id:string;title:string;state:string;task_ids:string[]}[]>([]);
+ const base="/api/v1/workspaces/"+wid+"/repositories",project="/api/v1/projects/"+pid+"/repositories";
+ async function api<T>(url:string,method="GET"):Promise<T>{const r=await fetch(url,{method,headers:{Authorization:"Bearer "+token}});if(!r.ok)throw new Error(await r.text());return (r.status===204?undefined:await r.json()) as T}
+ async function refresh(){const all:Repo[]=[];for(let offset=0;;offset+=100){const page=await api<Repo[]>(base+"?offset="+offset);all.push(...page);if(page.length<100)break}setRows(all);setLinked(await api<Repo[]>(project));const events:typeof activity=[];for(let offset=0;;offset+=100){const page=await api<typeof activity>("/api/v1/projects/"+pid+"/repository-activity?offset="+offset);events.push(...page);if(page.length<100)break}setActivity(events)}
+ async function run(fn:()=>Promise<void>){setBusy(true);setError("");try{await fn()}catch(e){setError(String(e))}finally{setBusy(false)}}
+ useEffect(()=>{void run(refresh)},[wid,pid,token]);
+ return <section><h3>Repositories</h3>{error&&<p role="alert">{error}</p>}<button disabled={busy} onClick={()=>void run(async()=>{let page:number|null=1;while(page!==null){const result:{next_page:number|null}=await api(base+"/sync?kind="+provider+"&page="+page,"POST");page=result.next_page}await refresh()})}>Import repositories</button><select aria-label="Provider" value={provider} onChange={e=>setProvider(e.target.value)}><option value="gitea">Gitea</option><option value="github">GitHub</option></select><input aria-label="Search repositories" value={search} onChange={e=>setSearch(e.target.value)}/>{rows.filter(r=>r.full_name.toLowerCase().includes(search.toLowerCase())).map(r=><article key={r.id}><span>{r.full_name} · {r.default_branch}</span><button disabled={busy} onClick={()=>void run(async()=>{await api(project+"/"+r.id,linked.some(x=>x.id===r.id)?"DELETE":"PUT");await refresh()})}>{linked.some(x=>x.id===r.id)?"Unlink":"Link"}</button></article>)}<IssueSync key={linked.map(r=>r.id).join()} pid={pid} token={token} linked={linked}/><h3>Repository activity</h3><button disabled={busy} onClick={()=>void run(refresh)}>Refresh activity</button>{activity.map(a=><article key={a.repository_id+a.kind+a.external_id}><strong>{a.kind} · {a.title}</strong><span>{a.state} · {a.task_ids.length} linked tasks</span></article>)}</section>
+}

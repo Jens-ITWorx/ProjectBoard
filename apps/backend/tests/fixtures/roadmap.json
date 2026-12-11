@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "project": "Example",
+  "tasks": [
+    {
+      "id": "PB-0101",
+      "title": "Initialize monorepo and dependency locks",
+      "dependencies": [],
+      "checklist": [
+        "Review relevant specification",
+        "Implement Initialize monorepo and dependency locks",
+        "Run relevant automated tests",
+        "Update documentation and record evidence"
+      ],
+      "acceptance_criteria": [
+        "Initialize monorepo and dependency locks works end to end within documented scope",
+        "Relevant tests pass and evidence is recorded"
+      ]
+    },
+    {
+      "id": "PB-0102",
+      "title": "Compose dev stack and health endpoints",
+      "dependencies": [
+        "PB-0101"
+      ],
+      "checklist": [
+        "Review relevant specification",
+        "Implement Compose dev stack and health endpoints",
+        "Run relevant automated tests",
+        "Update documentation and record evidence"
+      ],
+      "acceptance_criteria": [
+        "Compose dev stack and health endpoints works end to end within documented scope",
+        "Relevant tests pass and evidence is recorded"
+      ]
+    },
+    {
+      "id": "PB-0103",
+      "title": "Database migrations and workspace model",
+      "dependencies": [
+        "PB-0102"
+      ],
+      "checklist": [
+        "Review relevant specification",
+        "Implement Database migrations and workspace model",
+        "Run relevant automated tests",
+        "Update documentation and record evidence"
+      ],
+      "acceptance_criteria": [
+        "Database migrations and workspace model works end to end within documented scope",
+        "Relevant tests pass and evidence is recorded"
+      ]
+    },
+    {
+      "id": "PB-0104",
+      "title": "OIDC and scoped authorization",
+      "dependencies": [
+        "PB-0103"
+      ],
+      "checklist": [
+        "Review relevant specification",
+        "Implement OIDC and scoped authorization",
+        "Run relevant automated tests",
+        "Update documentation and record evidence"
+      ],
+      "acceptance_criteria": [
+        "OIDC and scoped authorization works end to end within documented scope",
+        "Relevant tests pass and evidence is recorded"
+      ]
+    },
+    {
+      "id": "PB-0105",
+      "title": "CI lint test build",
+      "dependencies": [
+        "PB-0104"
+      ],
+      "checklist": [
+        "Review relevant specification",
+        "Implement CI lint test build",
+        "Run relevant automated tests",
+        "Update documentation and record evidence"
+      ],
+      "acceptance_criteria": [
+        "CI lint test build works end to end within documented scope",
+        "Relevant tests pass and evidence is recorded"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+services:
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://collector:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    depends_on:
+      collector:
+        condition: service_started
+  collector:
+    build:
+      context: ./deploy
+      dockerfile: collector.Dockerfile
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]

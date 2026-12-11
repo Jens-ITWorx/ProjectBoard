@@ -1,0 +1,7 @@
+# UX design
+
+The interface uses a light canvas, flat white work surfaces, straight edges and thin dividers. Reserve the blue accent for navigation and primary actions. Status and priority combine readable labels with square color marks. Keep task titles visually prominent and group secondary controls on the task card. Keep horizontal board scrolling inside the board region so the workspace itself can reflow on mobile. Check keyboard navigation, focus, contrast and loading, empty and error states when changing views.
+
+The light workspace overview leads with task progress, highlights open work that needs attention, and shows project completion counts from the workspace API. Open a project from its row or resume the last project from the overview. Project creation lives on the Projects page. Planning supports a Kanban board and a list layout. Open a card by its title or use its drag handle on the board. The task actions menu holds the status selector, ordering controls and the expandable task plan for editing the assignee, deadline or milestone. Escape and clicking outside dismiss the menu.
+
+Dragging shows a card preview and an insertion line before or after a task. A lane retains project grouping and saves the task order within each project. Drag near a board or lane edge to scroll it. Release over the indicated position to place the task, or press Escape to cancel. The task menu offers keyboard alternatives for changing status and order.

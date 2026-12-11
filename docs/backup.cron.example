@@ -1,0 +1,3 @@
+# Install as the dedicated deployment operator after adapting paths.
+# Requires Docker access; keep backup directory private and replicate encrypted off-host.
+15 2 * * * cd /opt/projectboard && flock -n /opt/projectboard/.backup.lock env BACKUP_DIR=/opt/projectboard/backups BACKUP_RETENTION_DAYS=14 sh scripts/backup.sh
