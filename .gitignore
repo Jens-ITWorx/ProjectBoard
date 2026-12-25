@@ -8,6 +8,10 @@ dist/
 
 /integration-secrets.env
 
+# E2E (PB-1305): test signing key and Playwright output
+apps/web/tests/e2e/.oidc/
+apps/web/playwright-report/
+apps/web/test-results/
 *.egg-info/
 playwright-report/
 test-results/

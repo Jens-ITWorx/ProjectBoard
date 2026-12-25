@@ -1,6 +1,6 @@
 from datetime import datetime
 from uuid import UUID,uuid4
-from sqlalchemy import DateTime,ForeignKey,JSON,String,Boolean,UniqueConstraint
+from sqlalchemy import DateTime,ForeignKey,Integer,JSON,String,Boolean,UniqueConstraint
 from sqlalchemy.orm import Mapped,mapped_column
 from .database import Base
 from .models import Workspace
@@ -20,6 +20,10 @@ class Repository(Base):
     sync_after:Mapped[datetime | None]=mapped_column(DateTime(timezone=True))
     sync_lease_until:Mapped[datetime | None]=mapped_column(DateTime(timezone=True))
     synced_at:Mapped[datetime | None]=mapped_column(DateTime(timezone=True))
+    # PB-2104: why the last pass failed, and how many passes in a row fetched nothing (drives the backoff).
+    last_error:Mapped[str | None]=mapped_column(String(200))
+    last_error_status:Mapped[int | None]=mapped_column(Integer)
+    sync_failures:Mapped[int]=mapped_column(Integer,default=0,server_default="0")
 
 class ProjectRepository(Base):
     __tablename__="project_repository"

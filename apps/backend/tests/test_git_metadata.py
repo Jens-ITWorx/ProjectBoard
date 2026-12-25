@@ -38,3 +38,32 @@ def test_retry_transient(monkeypatch):
     monkeypatch.setattr(git_metadata.time,"sleep",lambda _:None)
     assert git_metadata.fetch_metadata(SimpleNamespace(base="https://git.example",token="test"),"owner/repo","commits")==[]
     assert len(calls)==2
+
+
+def test_first_page_validator_is_scoped_and_expires(monkeypatch):
+    from types import SimpleNamespace
+    import httpx
+    from projectboard import worker_http
+    now = [0.]
+    monkeypatch.setattr(worker_http, "monotonic", lambda: now[0])
+    observed = []
+
+    def serve(req):
+        tag = req.headers.get("If-None-Match")
+        observed.append(tag)
+        if tag:
+            return httpx.Response(304)
+        return httpx.Response(200, headers={"ETag": '"abc"'}, json=[{"sha": "v1"}])
+
+    with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+        provider = SimpleNamespace(base="https://fixture.invalid", token="one")
+        def fetch(page=1):
+            return fetch_metadata(provider, "owner/repo", "commits", page, client=client)
+        fetch().clear()
+        assert fetch() == [{"sha": "v1"}]
+        fetch(2)
+        provider.token = "two"
+        fetch()
+        now[0] = 901.
+        fetch()
+    assert observed == [None, '"abc"', None, None, None]

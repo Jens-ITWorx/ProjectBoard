@@ -1,3 +1,12 @@
 *.sh text eol=lf
 *.lock text eol=lf
 package-lock.json text eol=lf
+# Keep Prettier and generated web contracts identical on Windows and Linux.
+apps/web/**/*.ts text eol=lf
+apps/web/**/*.tsx text eol=lf
+apps/web/**/*.css text eol=lf
+apps/web/**/*.mjs text eol=lf
+apps/web/**/*.js text eol=lf
+apps/web/**/*.json text eol=lf
+apps/web/**/*.html text eol=lf
+apps/web/**/*.webmanifest text eol=lf

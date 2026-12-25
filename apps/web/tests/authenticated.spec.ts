@@ -1,216 +1,126 @@
-import { readFile } from "node:fs/promises";
+import {readFile} from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import {expect, test, type Page} from "@playwright/test";
 
+// Signs in through a real authorization code flow (tests/oidc_fixture.py) and walks through the main paths once;
+// scripts/test-browser-authenticated.sh starts the issuer, the API and the web preview. Details are in tests/e2e.
 const appUrl = "http://127.0.0.1:4174";
 
-async function dragAt(page: Page, handle: Locator, target: Locator, inset = 8) {
-  const start = await handle.boundingBox();
-  const end = await target.boundingBox();
-  if (!start || !end) throw Error("Missing drag source or destination");
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(end.x + end.width / 2, end.y + inset, { steps: 12 });
-  await expect(page.locator(".kanban-drag-preview")).toBeVisible();
-  await expect(page.locator('[data-drop-target="true"]')).toBeVisible();
+async function expectAccessible(page: Page) {
+  const result = await new AxeBuilder({page}).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(result.violations).toEqual([]);
 }
 
-test("OIDC sign-in and persisted project, task and checklist", async ({ page }) => {
+test("OIDC sign-in and persisted project, task and checklist", async ({page}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({width: 1440, height: 900});
   await page.goto(appUrl);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Browser test workspace" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Workspace overview" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Search · Ctrl K" })).toBeVisible();
+  await page.getByRole("button", {name: "Sign in", exact: true}).click();
+  await page.waitForURL(/\/w\/[0-9a-f-]+/);
+  const workspace = new URL(page.url()).pathname.match(/^\/w\/[^/]+/)![0];
 
-  await page.getByRole("button", { name: "Projects", exact: true }).click();
-  await page.getByRole("textbox", { name: "Project name" }).fill("Release rehearsal");
-  await page.getByRole("textbox", { name: "Project key" }).fill("E2E");
-  await page.getByRole("button", { name: "Create project" }).click();
-  const project = page.getByRole("combobox", { name: "Project", exact: true });
-  const projectOption = project.getByRole("option", { name: /^Release rehearsal/ });
-  await expect(projectOption).toHaveCount(1);
-  await project.selectOption(await projectOption.getAttribute("value") as string);
+  await page.goto(`${appUrl}${workspace}/projects`);
+  await page.getByRole("textbox", {name: "Project name"}).fill("Release rehearsal");
+  await page.getByRole("textbox", {name: "Key"}).fill("E2E");
+  await page.getByRole("button", {name: "Create project"}).click();
+  await expect(page.getByRole("heading", {level: 1, name: "Release rehearsal"})).toBeVisible();
+  const project = new URL(page.url()).pathname;
 
-  await page.getByRole("textbox", { name: "New task" }).fill("Check recovery");
-  await page.getByRole("button", { name: "Add task" }).click();
-  await page.getByRole("button", { name: /E2E-.*Check recovery/ }).click();
-  await page.getByRole("textbox", { name: "Checklist item" }).fill("Restore the database");
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByRole("checkbox", { name: "Restore the database" }).click();
-  await expect(page.getByRole("checkbox", { name: "Restore the database" })).toBeChecked();
-  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeEnabled();
-
-  await page.reload();
-  await expect(page.getByRole("progressbar", { name: "Workspace task completion" })).toBeVisible();
-  await page.getByRole("button", { name: "Resume Release rehearsal" }).click();
-  await page.getByRole("button", { name: /E2E-.*Check recovery/ }).click();
-  await expect(page.getByRole("checkbox", { name: "Restore the database" })).toBeChecked();
-  await page.getByRole("button", { name: "Close task" }).click();
-  await page.getByText("Import and export tasks", { exact: true }).click();
-  const content = page.getByRole("textbox", { name: "Import content" });
-  await content.fill("- [ ] Import a task");
-  await page.getByRole("button", { name: "Preview import" }).click();
-  await expect(page.getByRole("status")).toContainText("1 new");
-  await page.getByRole("button", { name: "Import tasks", exact: true }).click();
-  await expect(page.getByRole("button", { name: /E2E-.*Import a task/ })).toBeVisible();
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download task snapshot" }).click();
-  expect((await download).suggestedFilename()).toBe("projectboard-tasks.json");
-  const projectDownload = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download complete project" }).click();
-  const archive = await projectDownload;
-  expect(archive.suggestedFilename()).toBe("projectboard-project.json");
-  const exported = JSON.parse(await readFile(await archive.path(), "utf8"));
-  expect(exported).toMatchObject({
-    format: "projectboard-project",
-    schema_version: 1,
-    project: { name: "Release rehearsal" },
-  });
-  expect(exported.tasks.map((task: { title: string }) => task.title).sort()).toEqual([
-    "Check recovery", "Import a task",
-  ]);
-  expect(exported.checklist).toEqual([
-    expect.objectContaining({ title: "Restore the database", done: true }),
-  ]);
-  await page.getByRole("button", { name: /E2E-.*Import a task/ }).click();
-  await page.getByLabel("Parent task").selectOption({ label: "E2E-0001 Check recovery" });
-  await page.getByRole("textbox", { name: "Blocker" }).fill("Await recovery");
-  await page.getByRole("button", { name: "Save relations" }).click();
-  await page.getByRole("button", { name: "Close task" }).click();
-  await page.getByRole("button", { name: "Task dependencies" }).click();
-  const dependencies = page.getByRole("region", { name: "Project dependencies" });
-  await expect(dependencies.getByText("Blocker · Await recovery")).toBeVisible();
-  await expect(dependencies.getByRole("button", { name: /E2E-.*Check recovery/ })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
-  expect(await nav.evaluate(element => {
-    const [first, second] = element.querySelectorAll("button");
-    return element.scrollWidth > element.clientWidth && first.getBoundingClientRect().right <= second.getBoundingClientRect().left;
-  })).toBeTruthy();
-  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(accessibility.violations).toEqual([]);
-  await page.keyboard.press("Control+k");
-  await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Search projects and navigation" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();
-  await page.getByRole("button", { name: "Planning", exact: true }).click();
-  await page.getByRole("button", { name: "Inbox", exact: true }).click();
-  await page.getByRole("textbox", { name: "Inbox task" }).fill("Check next backup");
-  await page.getByRole("button", { name: "Capture task" }).click();
-  await expect(page.getByText("Check next backup", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Kanban", exact: true }).click();
-  const capturedCard = page.locator("article").filter({ hasText: "Check next backup" });
-  const taskActions = capturedCard.getByRole("button", { name: "Task actions for Check next backup" });
-  const menu = page.getByRole("group", { name: "Actions for Check next backup" });
-  await expect(menu).toBeHidden();
-  await expect(taskActions).toBeEnabled();
-  await taskActions.focus();
-  await expect(taskActions).toBeFocused();
+  await page.getByRole("textbox", {name: "Add a task to Backlog"}).fill("Check recovery");
   await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await expect(taskActions).toHaveAttribute("aria-expanded", "true");
-  // Focus can scroll the board before activation, with the scroll event delivered after it.
-  await page.getByRole("region", { name: "Kanban board" }).dispatchEvent("scroll");
-  await expect(menu).toBeVisible();
-  const menuAccessibility = await new AxeBuilder({ page }).include(".task-actions-panel:popover-open").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(menuAccessibility.violations).toEqual([]);
-  await expect(menu.getByRole("button", { name: "Move up", exact: true })).toBeVisible();
-  await expect(menu.getByRole("button", { name: "Move down", exact: true })).toBeVisible();
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("combobox", { name: "Task status" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(taskActions).toBeFocused();
-  await taskActions.click();
-  await menu.getByRole("combobox", { name: "Task status" }).selectOption("ready");
-  const readyCard = page.locator('[data-board-status="ready"] article').filter({ hasText: "Check next backup" });
-  await expect(readyCard).toBeVisible();
-  await readyCard.getByRole("button", { name: "Task actions for Check next backup" }).click();
-  await expect(menu.getByLabel("Deadline")).toBeHidden();
-  await menu.getByText("Task plan", { exact: true }).click();
-  await menu.getByLabel("Deadline").fill("2030-01-03");
-  await menu.getByRole("button", { name: "Save plan" }).click();
-  await expect(readyCard.locator("time")).toHaveText("Jan 3");
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const dragHandle = readyCard.getByRole("button", { name: "Drag Check next backup to another status" });
-  await expect(dragHandle).toBeEnabled();
-  await dragAt(page, dragHandle, page.getByRole("heading", { name: "In progress", exact: true }));
-  await page.mouse.up();
-  await expect(page.locator('[data-board-status="in_progress"]').getByText("Check next backup", { exact: true })).toBeVisible();
-  const backlog = page.locator('[data-board-status="backlog"]');
-  const backlogTitles = backlog.locator(".work-card-title");
-  await expect(backlogTitles).toHaveText(["Check recovery", "Import a task"]);
-  await backlog.getByRole("button", { name: "Task actions for Check recovery" }).click();
-  await page.getByRole("group", { name: "Actions for Check recovery" }).getByRole("button", { name: "Move down" }).click();
-  await expect(backlogTitles).toHaveText(["Import a task", "Check recovery"]);
-  const importCard = backlog.locator("article").filter({ hasText: "Import a task" });
-  const recoveryGrip = backlog.getByRole("button", { name: "Drag Check recovery to another status" });
-  await expect(recoveryGrip).toBeEnabled();
-  await dragAt(page, recoveryGrip, importCard);
-  await expect(importCard).toHaveAttribute("data-insert-at", "before");
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
-  await expect(backlogTitles).toHaveText(["Import a task", "Check recovery"]);
-  await expect(page.locator(".kanban-drag-preview")).toBeHidden();
-  await dragAt(page, recoveryGrip, importCard);
-  await page.mouse.up();
-  await expect(backlogTitles).toHaveText(["Check recovery", "Import a task"]);
-
-  await backlog.getByRole("button", { name: "Task actions for Check recovery" }).click();
-  await page.getByRole("group", { name: "Actions for Check recovery" }).getByRole("combobox", { name: "Task status" }).selectOption("ready");
-  const readyLane = page.locator('[data-board-status="ready"]');
-  const activeLane = page.locator('[data-board-status="in_progress"]');
-  const backupGrip = activeLane.getByRole("button", { name: "Drag Check next backup to another status" });
-  const recoveryCard = readyLane.locator("article").filter({ hasText: "Check recovery" });
-  await expect(recoveryCard).toBeVisible();
-  await expect(backupGrip).toBeEnabled();
-  await dragAt(page, backupGrip, recoveryCard);
-  await expect(recoveryCard).toHaveAttribute("data-insert-at", "before");
-  await page.mouse.up();
-  await expect(readyLane.locator(".work-card-title")).toHaveText(["Check next backup", "Check recovery"]);
+  await page
+    .getByRole("link", {name: /Check recovery/})
+    .first()
+    .click();
+  const drawer = page.getByRole("dialog").or(page.getByRole("complementary")).filter({hasText: "E2E-0001"});
+  await drawer.getByRole("tab", {name: /Checklist/}).click();
+  await drawer.getByRole("textbox", {name: "New checklist item"}).fill("Restore the database");
+  await drawer.getByRole("button", {name: "Add item"}).click();
+  await drawer.getByRole("checkbox", {name: "Restore the database"}).click();
+  await expect(drawer.getByRole("checkbox", {name: "Restore the database"})).toBeChecked();
   await page.reload();
-  await page.getByRole("button", { name: "Resume Release rehearsal" }).click();
-  await page.getByRole("button", { name: "Planning", exact: true }).click();
-  await expect(readyLane.locator(".work-card-title")).toHaveText(["Check next backup", "Check recovery"]);
-  await page.getByText("Saved views", { exact: true }).click();
-  await page.getByRole("textbox", { name: "Saved view name" }).fill("Release work");
-  await page.getByRole("button", { name: "Save view", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Release work", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Kanban", exact: true })).toBeEnabled();
-  await page.getByText("Saved views", { exact: true }).click();
-  const boardAccessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(boardAccessibility.violations).toEqual([]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "List", exact: true }).click();
-  const taskList = page.getByRole("region", { name: "Task list" });
-  await expect(taskList).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  await taskList.getByRole("button", { name: "Check next backup", exact: true }).click();
-  await expect(page.getByRole("complementary", { name: "Task details" }).getByRole("heading", { name: /Check next backup/ })).toBeVisible();
-  await page.getByRole("button", { name: "Close task" }).click();
-  await page.getByRole("button", { name: "Planning", exact: true }).click();
-  await page.getByRole("textbox", { name: "Template name" }).fill("Weekly review");
-  await page.getByRole("textbox", { name: "Task titles, one per line" }).fill("Review backups");
-  await page.getByRole("button", { name: "Create template" }).click();
-  await page.getByRole("combobox", { name: "Recurring template" }).selectOption({ label: "Weekly review" });
-  await page.getByLabel("First run (UTC)").fill("2030-01-01");
-  await page.getByRole("button", { name: "Schedule template" }).click();
-  await expect(page.getByText("Every 7 days · Next run 2030-01-01 (UTC)")).toBeVisible();
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
-  await page.getByLabel("OIDC subject").fill("fixture-project-agent");
-  await expect(page.getByRole("checkbox", { name: "Entire workspace" })).not.toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "E2E · Release rehearsal" })).toBeChecked();
-  await page.getByRole("button", { name: "Save agent" }).click();
-  await expect(page.getByText("fixture-project-agent · 1 project", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Integrations", exact: true }).click();
-  const modelForge = page.locator("article").filter({has:page.getByText("modelforge",{exact:true})});
-  await modelForge.getByRole("button", { name: "Enable", exact: true }).click();
+  await drawer.getByRole("tab", {name: /Checklist/}).click();
+  await expect(drawer.getByRole("checkbox", {name: "Restore the database"})).toBeChecked();
+
+  // Import (previewed first) and both downloads.
+  await page.goto(`${appUrl}${project}/settings/transfer`);
+  const settings = page.getByRole("main");
+  await settings.getByRole("textbox", {name: "Import content"}).fill("- [ ] Import a task");
+  await settings.getByRole("button", {name: "Preview import"}).click();
+  await expect(settings.getByRole("region", {name: "Import preview"}).getByRole("status")).toContainText("1 new");
+  await settings.getByRole("button", {name: "Import tasks", exact: true}).click();
+  await expect(page.getByText("1 task imported")).toBeVisible();
+  const tasksFile = page.waitForEvent("download");
+  await settings.getByRole("button", {name: "Download tasks"}).click();
+  const snapshot = await tasksFile;
+  expect(snapshot.suggestedFilename()).toBe("projectboard-E2E-tasks.json");
+  const document = await readFile(await snapshot.path(), "utf8");
+  expect(document).toBe(JSON.stringify(JSON.parse(document)));
+  const projectFile = page.waitForEvent("download");
+  await settings.getByRole("button", {name: "Download complete project"}).click();
+  const archive = await projectFile;
+  expect(archive.suggestedFilename()).toBe("projectboard-E2E.json");
+  const exported = JSON.parse(await readFile(await archive.path(), "utf8"));
+  expect(exported).toMatchObject({format: "projectboard-project", schema_version: 1, project: {key: "E2E"}});
+  expect(exported.tasks.map((x: {title: string}) => x.title).sort()).toEqual(["Check recovery", "Import a task"]);
+  expect(exported.checklist).toEqual([expect.objectContaining({title: "Restore the database", done: true})]);
+  await expectAccessible(page);
+  await page.goto(appUrl + project);
+  await expect(page.getByRole("link", {name: /Import a task/}).first()).toBeVisible();
+
+  await page.goto(`${appUrl}${project}?view=plan`);
+  await page.getByText("What waits on what", {exact: true}).click();
+  await expect(page.getByText("No task in this project waits on another one.")).toBeVisible();
+  await expectAccessible(page);
+
+  // Templates belong to the workspace, repeating one belongs to a project.
+  await page.goto(`${appUrl}${workspace}/settings/templates`);
+  await page.getByRole("textbox", {name: "Template name"}).fill("Weekly review");
+  await page.getByRole("textbox", {name: "Task titles, one per line"}).fill("Review backups");
+  await page.getByRole("button", {name: "Create template"}).click();
+  await expect(page.getByText("Weekly review").first()).toBeVisible();
+  await page.goto(`${appUrl}${project}/settings/repeat`);
+  await page.getByText("Repeat a template", {exact: true}).click();
+  await page.getByLabel("First time").fill("2030-01-01");
+  await page.getByRole("button", {name: "Schedule", exact: true}).click();
+  await expect(page.getByText(/every 7 days · next on 1 Jan 2030/)).toBeVisible();
+  await expectAccessible(page);
+
+  // A new agent gets only the current project unless the owner says otherwise.
+  await page.goto(`${appUrl}${project}/settings/connections`);
+  await page.getByRole("button", {name: "Agents", exact: true}).click();
+  await page.getByText("Register an agent", {exact: true}).click();
+  await page.getByRole("textbox", {name: "OIDC subject"}).fill("fixture-project-agent");
+  await expect(page.getByRole("checkbox", {name: "Entire workspace"})).not.toBeChecked();
+  await expect(page.getByRole("checkbox", {name: "E2E · Release rehearsal"})).toBeChecked();
+  await page.getByRole("button", {name: "Save agent"}).click();
+  await expect(page.getByText("fixture-project-agent").first()).toBeVisible();
+  await expect(page.getByText("1 project", {exact: true})).toBeVisible();
+  await expectAccessible(page);
+
+  await page.getByRole("button", {name: "Integrations", exact: true}).click();
+  const modelForge = page.getByRole("listitem").filter({hasText: "ModelForge"});
+  await modelForge.getByRole("button", {name: "Enable", exact: true}).click();
   await expect(modelForge.getByText("Configuration required")).toBeVisible();
-  await expect(modelForge.getByRole("button", { name: "Synchronize", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Clear local session" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(modelForge.getByRole("button", {name: "Synchronize", exact: true})).toHaveCount(0);
+
+  await page.goto(`${appUrl}${workspace}/board`);
+  await expect(page.getByText("Import a task")).toBeVisible();
+  await expectAccessible(page);
+  for (const path of ["/board", "/projects"]) {
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto(appUrl + workspace + path);
+    await expect(page.getByRole("heading", {level: 1})).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  }
+
+  // Signing out forgets the session in this tab.
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.goto(`${appUrl}${workspace}/settings/account`);
+  await page.getByRole("main").getByRole("button", {name: "Sign out"}).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith("oidc.user")).length).catch(() => -1),
+    )
+    .toBe(0);
 });

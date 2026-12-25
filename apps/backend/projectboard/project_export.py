@@ -6,9 +6,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select, text
+from sqlalchemy import select
 from starlette.responses import StreamingResponse
 
+from . import responses as out
 from .activity_models import RepositoryActivity
 from .agent_models import Agent, AgentEvent, Lease
 from .auth import identity
@@ -108,13 +109,15 @@ def archive_chunks(file):
             yield chunk
 
 
-@router.get("/export")
+@router.get("/export", responses=out.returns(out.ProjectExport))
 def export_project(pid: UUID, subject: str = Depends(identity)):
     file = SpooledTemporaryFile(max_size=1_048_576)
     try:
         with session_factory()() as db, db.begin():
             if db.get_bind().dialect.name == "postgresql":
-                db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+                # The after_begin listener already issues a query to record the actor.
+                # Set both options on checkout, before the driver begins this transaction.
+                db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
             project = get_project(db, pid, subject, {"owner", "admin"})
             require_human(db, project.workspace_id, subject)
             file_name = f"projectboard-{project.key}.json"

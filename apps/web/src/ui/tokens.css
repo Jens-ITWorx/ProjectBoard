@@ -1,0 +1,161 @@
+/*
+ * Design tokens (PB-1706, docs/UX_DESIGN.md). Calm on purpose: plain sheets, thin lines and one brand green, in a dark
+ * green frame (--rail). Colour only appears where it says something: a status, a project's small mark, a button.
+ * Project colours (.pc-0 to .pc-7) are muted, always small, and always next to the project's name or key.
+ * Themes: <html data-theme="dark|light">; without the attribute the system preference decides.
+ * Contrast of every text/status pair is checked by tokens.test.ts (WCAG AA).
+ */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --rail: #0c1411;
+  --bg: #131917;
+  --sunk: #181f1c;
+  --surface: #202825;
+  --surface-2: #28322e;
+  --border: #2f3a35;
+  --input-border: #71827a;
+  --text: #e7edea;
+  --muted: #9dada5;
+  --primary: #7fcdad;
+  --on-primary: #0c2119;
+  --action: #29785d;
+  --success: #7cca95;
+  --warning: #e7b169;
+  --critical: #f59a90;
+  --neutral: #9dada5;
+  --info: #8fbbe8;
+  --hairline: #ffffff12;
+  --lift: 0 1px 2px #0005;
+  --shadow: 0 16px 40px #0009;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --rail: #12251e;
+  --bg: #ffffff;
+  --sunk: #f3f5f4;
+  --surface: #ffffff;
+  --surface-2: #f7f9f8;
+  --border: #e0e6e3;
+  --input-border: #84938b;
+  --text: #17211d;
+  --muted: #586861;
+  --primary: #17654f;
+  --on-primary: #ffffff;
+  --action: #17654f;
+  --success: #1f7a45;
+  --warning: #8f5200;
+  --critical: #b42318;
+  --neutral: #56655e;
+  --info: #2b5f9e;
+  --hairline: #17211d14;
+  --lift: 0 1px 2px #17211d0f;
+  --shadow: 0 12px 32px #0f1f1929;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --rail: #12251e;
+    --bg: #ffffff;
+    --sunk: #f3f5f4;
+    --surface: #ffffff;
+    --surface-2: #f7f9f8;
+    --border: #e0e6e3;
+    --input-border: #84938b;
+    --text: #17211d;
+    --muted: #586861;
+    --primary: #17654f;
+    --on-primary: #ffffff;
+    --action: #17654f;
+    --success: #1f7a45;
+    --warning: #8f5200;
+    --critical: #b42318;
+    --neutral: #56655e;
+    --info: #2b5f9e;
+    --hairline: #17211d14;
+    --lift: 0 1px 2px #17211d0f;
+    --shadow: 0 12px 32px #0f1f1929;
+  }
+}
+
+/* On the frame: the same names, so every control works there unchanged. */
+.on-rail {
+  --text: #eaf1ed;
+  --muted: #a1b5ab;
+  --surface: #1c322a;
+  --surface-2: #243d33;
+  --border: #2a4339;
+  --input-border: #6d9080;
+  --primary: #8fd6b9;
+  --on-primary: #0c2119;
+  --action: #29785d;
+  --critical: #ffb0a6;
+  --hairline: #ffffff1a;
+  color: var(--text);
+}
+
+:root {
+  --radius: 6px;
+  --radius-lg: 10px;
+  --sheet: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --control-h: 44px;
+  --family: "Instrument Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font: 400 14px/1.5 var(--family);
+  --w-body: 400;
+  --w-strong: 550;
+  --w-heading: 600;
+  --tint: 8%;
+  --on-action: #ffffff;
+  /* Text on a project colour. */
+  --on-pc: #ffffff;
+  /* The yellow of the logo: something is new. */
+  --mark: #f2b92b;
+  --pane: min(var(--inspector-width, 480px), calc(100vw - 600px));
+  --feedback: 120ms;
+}
+
+@media (pointer: fine) {
+  :root {
+    --control-h: 34px;
+  }
+  :root[data-density="compact"] {
+    --control-h: 30px;
+    --space-3: 8px;
+    --space-4: 12px;
+    --space-5: 16px;
+    --font: 400 13px/1.45 var(--family);
+  }
+}
+
+/* One muted colour per project. */
+.pc-0 {
+  --pc: #b4533c;
+}
+.pc-1 {
+  --pc: #3a6ea5;
+}
+.pc-2 {
+  --pc: #4a7a3a;
+}
+.pc-3 {
+  --pc: #7459a8;
+}
+.pc-4 {
+  --pc: #9a6412;
+}
+.pc-5 {
+  --pc: #1f7a78;
+}
+.pc-6 {
+  --pc: #a8486f;
+}
+.pc-7 {
+  --pc: #6f6350;
+}

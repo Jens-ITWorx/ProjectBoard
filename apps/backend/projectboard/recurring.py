@@ -1,6 +1,6 @@
 """Durable recurring template schedules, processed from the background worker."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from . import responses as out
 from .auth import identity
-from .core import READ, WRITE, TaskCreate, get_project
-from .core_models import Project, Task
+from .core import READ, WRITE, get_project
+from .recurring_worker import SCHEDULE_CLAIM, instantiate_tasks  # noqa: F401
+from .recurring_worker import process_one as run_recurring
 from .database import session_factory
 from .planning_models import RecurringSchedule, TaskTemplate
 from .workspaces import require_human
@@ -33,18 +35,7 @@ def schedule_data(schedule: RecurringSchedule):
     }
 
 
-def instantiate_tasks(db, project: Project, template: TaskTemplate) -> list[Task]:
-    tasks = []
-    for row in template.tasks:
-        task = Task(project_id=project.id, number=project.next_task_number, **TaskCreate.model_validate(row).model_dump())
-        project.next_task_number += 1
-        db.add(task)
-        tasks.append(task)
-    db.flush()
-    return tasks
-
-
-@router.get("")
+@router.get("", responses=out.returns(list[out.ScheduleOut]))
 def schedules(pid: UUID, subject: str = Depends(identity), offset: int = Query(0, ge=0)):
     with session_factory()() as db:
         get_project(db, pid, subject, READ)
@@ -57,7 +48,7 @@ def schedules(pid: UUID, subject: str = Depends(identity), offset: int = Query(0
         ]
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses=out.returns(out.ScheduleOut, 201))
 def add_schedule(pid: UUID, body: ScheduleInput, subject: str = Depends(identity)):
     try:
         with session_factory()() as db, db.begin():
@@ -96,24 +87,4 @@ def remove_schedule(pid: UUID, schedule_id: UUID, subject: str = Depends(identit
 
 
 def process_one(today: date | None = None) -> bool:
-    today = today or datetime.now(timezone.utc).date()
-    with session_factory()() as db, db.begin():
-        schedule = db.scalar(
-            select(RecurringSchedule)
-            .join(Project, Project.id == RecurringSchedule.project_id)
-            .join(TaskTemplate, (TaskTemplate.id == RecurringSchedule.template_id) & (TaskTemplate.workspace_id == Project.workspace_id))
-            .where(RecurringSchedule.next_due <= today, Project.status.not_in(("archived", "paused")))
-            .order_by(RecurringSchedule.next_due, RecurringSchedule.id)
-            .limit(1)
-            .with_for_update(of=RecurringSchedule, skip_locked=True)
-        )
-        if schedule is None:
-            return False
-        project = db.scalar(select(Project).where(Project.id == schedule.project_id).with_for_update())
-        if project.status in {"archived", "paused"}:
-            return False
-        template = db.get(TaskTemplate, schedule.template_id)
-        instantiate_tasks(db, project, template)
-        periods = (today - schedule.next_due).days // schedule.interval_days + 1
-        schedule.next_due += timedelta(days=periods * schedule.interval_days)
-        return True
+    return run_recurring(today, factory=session_factory)

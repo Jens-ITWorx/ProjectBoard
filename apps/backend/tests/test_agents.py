@@ -10,7 +10,10 @@ def test_lease_flow(client,monkeypatch):
     base=f"/api/v1/projects/{p['id']}"
     t=c.post(base+"/tasks",json={"title":"Task"}).json()
     task=base+"/tasks/"+t["id"]
-    assert c.put(f"/api/v1/workspaces/{wid}/agents",json={"subject":"alice","permission":"claim"}).status_code==200
+    # PB-2101: an owner is a person and cannot be turned into an agent.
+    assert c.put(f"/api/v1/workspaces/{wid}/agents",json={"subject":"alice","permission":"claim"}).status_code==409
+    assert c.put(f"/api/v1/workspaces/{wid}/agents",json={"subject":"worker","permission":"claim","project_ids":[p["id"]]}).status_code==200
+    app.dependency_overrides[identity]=lambda:"worker"
     assert c.put(task,json={"title":"Changed","status":"backlog"}).status_code==409
     lease=c.post(task+"/lease/claim",json={})
     assert lease.status_code==200

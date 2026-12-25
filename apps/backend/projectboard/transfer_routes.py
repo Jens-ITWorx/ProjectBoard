@@ -10,12 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
+from . import responses as out
 from .auth import identity
 from .core import READ, WRITE, TaskCreate, get_project
 from .core_models import Task
 from .database import session_factory
 from .detail_routes import Item
-from .graph import would_cycle
+from .graph import has_cycle
 from .task_details import ChecklistItem, TaskDependency
 from .verification_models import Criterion
 from .verification_routes import CriterionInput
@@ -23,6 +24,7 @@ from .workspaces import require_human
 
 router = APIRouter(prefix="/api/v1/projects/{pid}")
 MAX_TASKS = 500
+MAX_DOCUMENT = 1_000_000
 SourceId = Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[a-zA-Z0-9._:-]+$")]
 CHECKBOX = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s+(.+?)\s*$")
 
@@ -55,7 +57,7 @@ class Roadmap(BaseModel):
 
 class ImportRequest(BaseModel):
     format: Literal["markdown", "roadmap", "snapshot"]
-    document: str = Field(min_length=1, max_length=1_000_000)
+    document: str = Field(min_length=1, max_length=MAX_DOCUMENT)
 
 
 def parse_import(request: ImportRequest) -> list[TransferTask]:
@@ -126,12 +128,12 @@ def prepare(db, pid: UUID, request: ImportRequest):
             raise HTTPException(422, "Import refers to an unknown task in this project")
         prerequisites.extend((key, dependency) for dependency in set(task.prerequisites))
     for edges in (parents, prerequisites):
-        if any(would_cycle(edges, key, target) for key, target in edges):
+        if has_cycle(edges):
             raise HTTPException(422, "Import task relations contain a cycle")
     return existing, pending, len(imported) - len(pending)
 
 
-@router.post("/imports/preview")
+@router.post("/imports/preview", responses=out.returns(out.ImportPreview))
 def preview(pid: UUID, request: ImportRequest, subject: str = Depends(identity)):
     with session_factory()() as db:
         project = get_project(db, pid, subject, WRITE)
@@ -144,7 +146,7 @@ def preview(pid: UUID, request: ImportRequest, subject: str = Depends(identity))
         }
 
 
-@router.post("/imports")
+@router.post("/imports", responses=out.returns(out.ImportResult))
 def apply_import(pid: UUID, request: ImportRequest, subject: str = Depends(identity)):
     with session_factory()() as db, db.begin():
         project = get_project(db, pid, subject, WRITE, lock=True)
@@ -189,11 +191,11 @@ def snapshot(pid: UUID, subject: str = Depends(identity)):
             raise HTTPException(413, f"Snapshot exceeds {MAX_TASKS} tasks")
         ids = {task.id: source_id(task) for task in tasks}
         checklist = defaultdict(list)
-        for item in db.scalars(select(ChecklistItem).where(ChecklistItem.task_id.in_(ids)).order_by(ChecklistItem.title, ChecklistItem.done)):
+        for item in db.scalars(select(ChecklistItem).where(ChecklistItem.task_id.in_(ids)).order_by(*ChecklistItem.in_order())):
             checklist[item.task_id].append(Item(title=item.title, done=item.done))
         criteria = defaultdict(list)
         for criterion in db.scalars(
-            select(Criterion).where(Criterion.task_id.in_(ids), Criterion.active.is_(True)).order_by(Criterion.description, Criterion.required)
+            select(Criterion).where(Criterion.task_id.in_(ids), Criterion.active.is_(True)).order_by(*Criterion.in_order())
         ):
             criteria[criterion.task_id].append(CriterionInput(description=criterion.description, required=criterion.required))
         prerequisites = defaultdict(list)
@@ -201,7 +203,7 @@ def snapshot(pid: UUID, subject: str = Depends(identity)):
             prerequisites[link.task_id].append(ids[link.prerequisite_id])
 
         try:
-            return Snapshot(tasks=[
+            result = Snapshot(tasks=[
                 TransferTask(
                     source_id=ids[task.id],
                     title=task.title,
@@ -216,3 +218,6 @@ def snapshot(pid: UUID, subject: str = Depends(identity)):
             ])
         except ValidationError:
             raise HTTPException(413, "Snapshot contains a task above the export limits") from None
+        if len(result.model_dump_json()) > MAX_DOCUMENT:
+            raise HTTPException(413, "Snapshot exceeds the import document limit. Use the full project export for archival.")
+        return result

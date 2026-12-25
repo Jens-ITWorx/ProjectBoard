@@ -1,0 +1,592 @@
+/* PB-1701. The board fills the window; every column scrolls on its own and its head stays in sight. */
+.content:has(.board-view) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding-bottom: 0;
+}
+.page:has(> .board-view) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.board-view {
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.board-search {
+  position: relative;
+  flex: 0 1 clamp(140px, 19cqi, 220px);
+  min-width: 130px;
+}
+.board-search svg {
+  position: absolute;
+  left: 11px;
+  top: calc(50% - 8px);
+  color: var(--muted);
+  pointer-events: none;
+}
+.board-search input {
+  width: 100%;
+  padding-left: 34px;
+}
+.board-filters {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.board-tools {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+.board-tools > .btn:not(.btn-icon) {
+  max-width: 160px;
+  padding-inline: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.board-tools > .btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg));
+  color: var(--primary);
+}
+.board-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: min(12vh, 80px) 16px;
+  border-radius: 10px;
+  background: var(--sunk);
+  color: var(--muted);
+}
+.chip-select {
+  width: auto;
+  max-width: 190px;
+}
+.people {
+  display: flex;
+  max-width: min(150px, 100%);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 3px;
+}
+.people .avatar {
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  border: 2px solid var(--bg);
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+  font-size: 11px;
+  cursor: pointer;
+  position: relative;
+}
+.people .avatar:first-child {
+  margin-left: 0;
+}
+.people .avatar:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  z-index: 1;
+}
+.people .avatar:hover {
+  background: color-mix(in srgb, var(--text) 18%, var(--bg));
+}
+.people .avatar[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--feedback),
+    border-color var(--feedback),
+    color var(--feedback);
+}
+@container (max-width: 1030px) {
+  .board-filters {
+    gap: 5px;
+  }
+  .board-filters .chip-select {
+    max-width: 156px;
+  }
+  .board-filters .filter-chip,
+  .board-filters > .btn:not(.btn-icon) {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+.filter-chip:hover {
+  color: var(--text);
+  border-color: var(--input-border);
+}
+.filter-chip[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg));
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: var(--w-strong);
+}
+.help-text {
+  max-width: 34ch;
+}
+.move-error {
+  margin: 0 0 10px;
+}
+
+.board {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 0 var(--gutter) 14px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.column {
+  flex: 1 0 268px;
+  min-width: 0;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--sunk);
+  transition:
+    box-shadow var(--feedback),
+    background-color var(--feedback);
+}
+.board.single .column {
+  max-width: 560px;
+}
+.column.over {
+  box-shadow: inset 0 0 0 2px var(--primary);
+  background: color-mix(in srgb, var(--primary) 5%, var(--sunk));
+}
+.column-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 6px 0 12px;
+}
+.column-head h2 {
+  display: flex;
+  min-width: 0;
+  font-size: 14px;
+}
+.column-head .status-label {
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.column-head .status-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.column-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: var(--w-strong);
+}
+.column-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  padding: 2px 8px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cards > li {
+  padding-bottom: 8px;
+}
+.column-empty {
+  padding: 12px 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.column.folded {
+  flex: 0 0 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+.column.folded:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--primary) 8%, var(--sunk));
+}
+.folded-name {
+  writing-mode: vertical-rl;
+  font-weight: var(--w-strong);
+}
+.placeholders {
+  display: grid;
+  gap: 10px;
+}
+
+/* Buttons on a card and in a column head. */
+.card-button.btn {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+.card-buttons {
+  position: absolute;
+  z-index: 2;
+  top: 5px;
+  right: 6px;
+  display: flex;
+  border-radius: 6px;
+  background: var(--surface);
+}
+.task-card:has(.card-buttons) .card-top {
+  padding-right: 50px;
+}
+.card-buttons,
+.fold-column {
+  transition:
+    opacity var(--feedback),
+    translate var(--feedback);
+}
+@media (hover: hover) and (pointer: fine) {
+  .card-buttons {
+    opacity: 0.8;
+  }
+  .card-buttons > .btn:not([aria-haspopup]),
+  .fold-column {
+    opacity: 0;
+    pointer-events: none;
+    translate: 2px 0;
+  }
+  .task-card:is(:hover, :focus-within) .card-buttons,
+  .task-card:is(:hover, :focus-within) .card-buttons > .btn,
+  .card-buttons:has([aria-expanded="true"]),
+  .column:is(:hover, :focus-within) .fold-column {
+    opacity: 1;
+    pointer-events: auto;
+    translate: 0;
+  }
+}
+@media (pointer: fine) {
+  [data-density="compact"] .board {
+    gap: 8px;
+  }
+  [data-density="compact"] .board .column-head {
+    height: 36px;
+    gap: 4px;
+  }
+  [data-density="compact"] .board .cards > li {
+    padding-bottom: 5px;
+  }
+  [data-density="compact"] :is(.board .task-card, .task-card.card-ghost) {
+    gap: 3px;
+    padding: 7px 10px;
+  }
+  [data-density="compact"] .board .card-buttons {
+    top: 3px;
+  }
+  [data-density="compact"] .board .card-meta .avatar {
+    bottom: 7px;
+  }
+}
+@media (min-width: 701px) and (pointer: fine) {
+  [data-density="compact"] .board .column:not(.folded) {
+    flex-basis: 246px;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .card-buttons .btn:not([aria-haspopup]) {
+    display: none;
+  }
+  .card-button.btn {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .card-buttons {
+    top: -2px;
+    right: 0;
+    background: none;
+  }
+  .task-card:has(.card-buttons) .card-top {
+    padding-right: 32px;
+  }
+}
+
+/* Dragging */
+.movable {
+  cursor: grab;
+  -webkit-touch-callout: none;
+}
+.movable a,
+.chip-card a {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.lifted {
+  display: none;
+}
+.card-slot {
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--sunk));
+  animation: slot-open var(--feedback) ease-out;
+}
+@keyframes slot-open {
+  from {
+    opacity: 0.4;
+    scale: 0.98;
+  }
+}
+.dragging-card,
+.dragging-card * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.card-ghost {
+  position: fixed !important;
+  z-index: 1000;
+  top: 0 !important;
+  left: 0 !important;
+  margin: 0;
+  pointer-events: none;
+  animation: card-lift var(--feedback) ease-out both;
+  border-color: var(--primary);
+  box-shadow: var(--shadow);
+}
+@keyframes card-lift {
+  from {
+    transform: scale(1) rotate(0);
+  }
+  to {
+    transform: scale(1.015) rotate(1deg);
+  }
+}
+.card-ghost .card-buttons {
+  display: none;
+}
+.card-ghost.landing {
+  animation: none;
+  transition:
+    translate 120ms ease-out,
+    transform 120ms ease-out;
+}
+.task-card[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.composer {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--input-border);
+}
+.composer,
+.board-empty,
+.board > .column {
+  animation: board-in 150ms ease-out;
+}
+@keyframes board-in {
+  from {
+    opacity: 0.6;
+  }
+}
+.composer textarea {
+  min-height: 56px;
+  resize: none;
+  field-sizing: content;
+}
+.composer .actions {
+  justify-content: space-between;
+}
+
+.card-menu {
+  display: grid;
+  gap: 10px;
+  width: 230px;
+}
+.views-panel {
+  width: 290px;
+}
+.view-row {
+  display: flex;
+  align-items: center;
+}
+.view-row .side-link {
+  flex: 1;
+  min-width: 0;
+}
+.views-panel form {
+  margin-top: 8px;
+}
+
+.column-tabs {
+  position: relative;
+  flex: none;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin: 0 calc(-1 * var(--gutter)) 10px;
+  padding: 0 var(--gutter);
+  scrollbar-width: none;
+}
+.column-tabs button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+  transition:
+    border-color var(--feedback),
+    color var(--feedback);
+}
+.column-tabs button[aria-current] {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+@media (max-width: 700px) {
+  .content:has(.board-view) {
+    /* The page minimum otherwise reserves only the top rail and pushes
+       the last item in each scrollable column under the bottom navigation. */
+    min-height: 0;
+    height: calc(100dvh - 57px - 60px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+  }
+  .board-bar {
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .board-search {
+    flex: 1;
+  }
+  .board-filters {
+    flex-basis: 100%;
+  }
+  .board-bar:not(.open) .board-filters {
+    display: none;
+  }
+  .board-bar.open .board-filters {
+    max-height: 26dvh;
+    overflow-y: auto;
+    animation: board-reveal 150ms ease-out;
+  }
+  .people .avatar {
+    width: 44px;
+    height: 44px;
+  }
+  .column-head {
+    min-height: 44px;
+  }
+  .board {
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 8px;
+  }
+  .dragging-card .board {
+    scroll-snap-type: none;
+  }
+  .board:not(.single) .column {
+    flex: 0 0 86vw;
+    max-width: none;
+    scroll-snap-align: center;
+  }
+}
+@media (max-height: 460px) and (max-width: 700px) {
+  .content:has(.board-view) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+/* Very low windows (a phone on its side): let the page scroll rather than squeeze the columns. */
+@media (max-height: 460px) {
+  .content:has(.board-view) {
+    height: auto;
+    overflow: auto;
+  }
+  .board-view .column-body {
+    overflow: visible;
+  }
+}
+
+/* Drawn by CSS: the button's name already says it. */
+.folded-count::before {
+  content: attr(data-count);
+}
+
+/* Restrict entrance effects to the top few cards, even after Show more. */
+.board .cards > li:nth-child(-n + 4) {
+  animation: board-reveal 160ms ease-out backwards;
+}
+.board .cards > li:nth-child(2) {
+  animation-delay: 20ms;
+}
+.board .cards > li:nth-child(3) {
+  animation-delay: 40ms;
+}
+.board .cards > li:nth-child(4) {
+  animation-delay: 60ms;
+}
+.board .column-count,
+.board-filters .filter-chip[aria-pressed="true"] svg {
+  animation: board-reveal 140ms ease-out;
+}
+.board-filters .avatar {
+  transition:
+    background-color var(--feedback),
+    color var(--feedback),
+    scale var(--feedback);
+}
+.board-filters .avatar[aria-pressed="true"] {
+  scale: 1.08;
+}
+@keyframes board-reveal {
+  from {
+    opacity: 0.5;
+    translate: 0 4px;
+  }
+}

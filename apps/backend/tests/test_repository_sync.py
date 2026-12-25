@@ -62,3 +62,18 @@ def test_mutable_entries_revisit_older_pages():
     rows = {1: [{}] * 50, 2: [{}] * 50, 3: [{}] * 9}
     assert sync_mutable(rows.get, 2)[1] == 3
     assert sync_mutable(rows.get, 3)[1] == 2
+
+
+def test_history_projection_preserves_normalization_without_provider_details():
+    from projectboard.reconcile import project_metadata, normalize
+    for kind, raw in [
+        ("commits", {"sha": "abc", "commit": {"message": "m" * 800, "tree": "hidden"}}),
+        ("pulls", {"number": 42, "title": "p" * 800, "state": "open"}),
+        ("releases", {"id": 17, "name": "", "tag_name": "t" * 800, "draft": True}),
+    ]:
+        raw["detail"] = "unused" * 1000
+        projected, = project_metadata(kind, [raw])
+        assert normalize(kind, projected) == normalize(kind, raw)
+        assert "detail" not in projected and len(str(projected)) < 650
+    # Invalid rows beyond the pinned gap are ignored until normalization.
+    assert project_metadata("commits", [{"sha": "old", "commit": {}}]) == [{"sha": "old", "commit": {}}]

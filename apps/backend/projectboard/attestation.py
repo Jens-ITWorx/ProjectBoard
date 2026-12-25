@@ -4,6 +4,9 @@ import re
 import httpx
 from urllib.parse import quote
 
+# PB-2102: newest statuses come first, so a required check that is not in these is not current.
+MAX_STATUS_PAGES=10
+
 
 def ci_requirements(provider, repository):
     configured = os.getenv("VERIFICATION_CI_REPOSITORY_CONTEXTS")
@@ -39,7 +42,7 @@ def attest(provider,repo,sha,kind,required_contexts=()):
         combined=response.json()
         if combined.get("state")!="success": return False
         contexts={}
-        for page in range(1,101):
+        for page in range(1,MAX_STATUS_PAGES+1):
             response=client.get(base+"/commits/"+sha+"/statuses",headers=headers,params={"page":page,"per_page" if github else "limit":50})
             response.raise_for_status()
             rows=response.json()
@@ -51,7 +54,7 @@ def attest(provider,repo,sha,kind,required_contexts=()):
                 if not isinstance(context,str) or not context or not isinstance(state,str):
                     raise ValueError("Invalid status")
                 contexts.setdefault(context,state)
-            if len(rows)<50: break
+            if len(rows)<50 or contexts.keys()>=set(required_contexts): break
         else: raise ValueError("Status pagination limit reached")
         if any(contexts.get(c)!="success" for c in required_contexts): return False
         return {"sha":sha.lower(),"kind":"ci","required_contexts":list(required_contexts),"contexts":contexts}

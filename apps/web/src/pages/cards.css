@@ -1,0 +1,293 @@
+/* PB-1706. A task: a plain card, a thin line, and only what you need to decide. */
+.task-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow-wrap: anywhere;
+  transition:
+    border-color var(--feedback),
+    box-shadow var(--feedback);
+}
+.card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.card-head {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-head::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 2.5px;
+  background: var(--pc, var(--neutral));
+}
+.card-key {
+  flex: none;
+}
+.card-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.task-card.open {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+/* The whole card opens the task; buttons on it stay on top. */
+.card-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.card-title:focus-visible {
+  outline: none;
+}
+.task-card:has(.card-title:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.card-meta > span:not(.avatar),
+.card-stuck {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.card-meta:has(.avatar) {
+  min-height: 24px;
+  padding-right: 28px;
+}
+.card-meta .avatar {
+  position: absolute;
+  right: 11px;
+  bottom: 10px;
+}
+.card-priority.critical,
+.card-due.late,
+.card-stuck {
+  color: var(--critical);
+  font-weight: var(--w-strong);
+}
+.card-priority.high,
+.card-due.soon {
+  color: var(--warning);
+  font-weight: var(--w-strong);
+}
+.card-stuck {
+  align-items: flex-start;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.card-stuck svg {
+  flex: none;
+  margin-top: 2px;
+}
+.task-card.closed .card-title {
+  color: var(--muted);
+  font-weight: var(--w-body);
+}
+@media (hover: hover) {
+  .task-card:not(.open):hover {
+    border-color: color-mix(in srgb, var(--input-border) 70%, var(--border));
+    box-shadow: 0 2px 6px #17211d14;
+  }
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.project-chip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--pc, var(--neutral));
+  color: var(--on-pc);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-stretch: 85%;
+  letter-spacing: 0.01em;
+}
+.project-chip.large {
+  width: auto;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* A project in the gallery. */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(256px, 100%), 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.form-row + .gallery {
+  margin-top: 16px;
+}
+@media (min-width: 701px) {
+  .gallery-tools > :first-child {
+    flex: 0 1 320px;
+  }
+}
+.gallery-more {
+  margin-top: var(--space-4);
+}
+.project-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  transition:
+    border-color var(--feedback),
+    box-shadow var(--feedback);
+}
+.project-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.project-card .favorite {
+  position: relative;
+  z-index: 1;
+  margin: -4px -8px -4px auto;
+}
+.project-card h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.project-card h3 a {
+  color: var(--text);
+  text-decoration: none;
+}
+.project-card h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+}
+.project-card h3 a:focus-visible {
+  outline: none;
+}
+.project-card:has(h3 a:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.project-card .tag {
+  align-self: flex-start;
+}
+.project-card.closed {
+  opacity: 0.75;
+}
+@media (hover: hover) {
+  .project-card:hover {
+    border-color: color-mix(in srgb, var(--input-border) 70%, var(--border));
+    box-shadow: 0 2px 8px #17211d14;
+  }
+}
+/* Where the tasks are, from done to still to start. */
+.flow-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.flow-bar span {
+  flex-basis: 0;
+  min-width: 3px;
+  background: var(--border);
+}
+.flow-bar .flow-done {
+  background: var(--primary);
+}
+.flow-bar .flow-verification {
+  background: color-mix(in srgb, var(--primary) 62%, var(--surface));
+}
+.flow-bar .flow-in_progress {
+  background: color-mix(in srgb, var(--primary) 34%, var(--surface));
+}
+.project-card-foot,
+.project-card-milestone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.project-card-milestone {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -6px;
+}
+.project-card-milestone svg {
+  flex: none;
+  margin-top: 3px;
+}
+.alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--critical);
+  font-weight: var(--w-strong);
+}
+.project-card-milestone.alert {
+  display: flex;
+}

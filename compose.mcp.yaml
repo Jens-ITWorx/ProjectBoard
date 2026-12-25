@@ -1,0 +1,42 @@
+# Optional remote MCP endpoint (docs/MCP.md). Reach it only through a TLS reverse proxy.
+services:
+  mcp:
+    build: ./apps/backend
+    restart: unless-stopped
+    command: ["uvicorn", "projectboard.mcp_http:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      PROJECTBOARD_API_URL: ${PROJECTBOARD_API_URL:?Set the HTTPS origin of the ProjectBoard API}
+      PROJECTBOARD_WEB_URL: ${PROJECTBOARD_WEB_URL:-}
+      PROJECTBOARD_TASK_URL: ${PROJECTBOARD_TASK_URL:-}
+      PROJECTBOARD_PROJECT_URL: ${PROJECTBOARD_PROJECT_URL:-}
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
+      MCP_AUTHORIZATION_SERVER: ${MCP_AUTHORIZATION_SERVER:-}
+      MCP_SCOPES: ${MCP_SCOPES:-openid profile offline_access}
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+    healthcheck:
+      # An unauthenticated request must be refused with 401. 503 means that the discovery settings are not valid.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client, sys
+          connection = http.client.HTTPConnection("127.0.0.1", 8000, timeout=4)
+          connection.request("GET", "/mcp")
+          sys.exit(connection.getresponse().status != 401)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    pids_limit: 256
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"

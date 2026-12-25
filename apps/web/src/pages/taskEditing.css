@@ -1,0 +1,220 @@
+/* PB-1601. Feedback stays near the value being edited. */
+.task-save-bar,
+.task-key,
+.row-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.task-save-bar {
+  justify-content: space-between;
+}
+.row-status {
+  flex-wrap: wrap;
+}
+.task-table .task-key {
+  white-space: nowrap;
+}
+.task-table .select-cell[hidden] {
+  display: none;
+}
+.draft-recovery {
+  padding: var(--space-3);
+  color: var(--warning);
+  border-left: 2px solid currentColor;
+  background: var(--surface-2);
+}
+.draft-recovery p {
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12rem;
+  overflow: auto;
+}
+.dependency-map .list {
+  border-inline-start: 2px solid var(--input-border);
+  padding-inline-start: var(--space-2);
+}
+.dependency-map .list li {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.dependency-current {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  background: var(--surface-2);
+  padding: var(--space-3);
+  color: var(--primary);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .table.task-table tbody tr {
+    gap: 0 var(--space-2);
+    padding-block: 4px 8px;
+  }
+  .table.task-table tbody td.title-cell {
+    flex-basis: 100%;
+    padding-left: 0;
+    margin-top: -6px;
+  }
+  .table.task-table tbody td.title-cell .row-link {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  .table.task-table tbody tr:has(.select-cell[hidden]) {
+    padding-left: var(--space-3);
+  }
+  .table.task-table tbody td:nth-child(5):has(> .sr-only:only-child) {
+    margin: 0;
+  }
+  .table.task-table tbody td:nth-child(5):has(> .sr-only:only-child) + td {
+    margin-left: calc(-1 * var(--space-2));
+  }
+  .table.task-table tbody td:nth-child(n + 5):empty {
+    display: none;
+  }
+}
+
+/* PB-1803. Keep the primary dependency visible above a compact, expandable list. */
+.drawer .readiness {
+  padding: 8px 10px;
+}
+.drawer .readiness ul {
+  padding-left: 0;
+  margin: 0;
+}
+.drawer .readiness .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text);
+  text-align: left;
+}
+.drawer :is(.readiness, .task-source) summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+.task-source pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.task-focus {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .drawer .task-focus {
+    display: block;
+    margin: 0 0 8px auto;
+    min-height: 32px;
+  }
+  .drawer:has(.task-focus[aria-pressed="true"]) {
+    width: min(840px, 90vw);
+    inset: 0;
+    height: calc(100dvh - 32px);
+    margin: auto;
+    border-radius: var(--sheet);
+  }
+}
+.drawer .tabs .tab {
+  min-width: 0;
+  min-height: 42px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  transition:
+    background-color 140ms,
+    border-color 140ms;
+}
+.drawer .tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+/* PB-1903: separate the badge row so loaded counts never move the controls below it. */
+.drawer-body .tabs .tab {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  min-height: 46px;
+  padding-block: 4px;
+  gap: 0;
+  line-height: 1.25;
+}
+.drawer-body .tabs .tab-badge {
+  line-height: 16px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.drawer .readiness {
+  overflow-wrap: anywhere;
+  align-items: baseline;
+}
+.drawer .readiness.tone-info {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.drawer .readiness > span {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+@media (max-width: 390px) {
+  .drawer .drawer-body .tabs {
+    margin-top: 6px;
+    gap: 0;
+  }
+  .drawer .drawer-body .tabs .tab {
+    font-size: clamp(12px, 3.55vw, 13.5px);
+    padding-inline: 0;
+  }
+}
+.task-checklist [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.task-checklist progress {
+  flex: 1;
+  min-width: 40px;
+  width: 0;
+  height: 6px;
+  accent-color: var(--success);
+}
+.task-checklist .check input:checked + span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.task-checklist .check span {
+  overflow-wrap: anywhere;
+}
+.task-checklist .check:has(input:checked) {
+  animation: task-saved 190ms ease-out;
+}
+.task-checklist[aria-busy="true"] [role="status"],
+.drawer .task-save-bar [data-save="busy"] {
+  animation: task-busy 850ms ease-in-out alternate infinite;
+}
+.drawer .task-save-bar [data-save] {
+  min-height: 1.5em;
+}
+.drawer .readiness details[open] > ul,
+.drawer .tab-panel > :first-child {
+  animation: task-saved 150ms ease-out;
+}
+@keyframes task-busy {
+  to {
+    opacity: 0.78;
+  }
+}
+.task-save-bar [data-save="busy"] {
+  color: var(--primary);
+}
+.task-save-bar [data-save="saved"] {
+  color: var(--success);
+  animation: task-saved 270ms ease-out;
+}
+.task-save-bar [data-save="error"] {
+  color: var(--critical);
+}
+@keyframes task-saved {
+  from {
+    transform: translateY(3px);
+    opacity: 0.7;
+  }
+}

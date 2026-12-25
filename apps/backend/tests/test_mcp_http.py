@@ -60,10 +60,11 @@ def test_protocol_tools(mcp_client,monkeypatch):
     tools = {t["name"]:t for t in response.json()["result"]["tools"]}
     assert {"claim_task","project_changes","handoff","list_workspaces","list_projects",
             "list_ready_tasks","task_work_pack","set_task_status","set_checklist_done",
-            "whoami","search","fetch","create_task","add_checklist_item","add_comment","list_comments","issue_sync_status"} <= tools.keys()
+            "whoami","search","fetch","create_task","add_checklist_item","add_comment","list_comments","issue_sync_status",
+            "next_tasks","block_task"} <= tools.keys()
     for name,tool in tools.items():
         assert tool["description"], name
-        assert tool["annotations"]["openWorldHint"] is False, name
+        assert tool["annotations"]["openWorldHint"] is (name in {"read_code", "request_execution", "create_task", "add_comment"}), name
         assert tool["annotations"]["destructiveHint"] is False, name
     for name in ("search","fetch","whoami","list_comments","issue_sync_status"):
         assert tools[name]["annotations"]["readOnlyHint"] is True

@@ -1,6 +1,7 @@
 import httpx
 import time
 from urllib.parse import quote
+from .worker_http import worker_json
 
 def fetch_metadata(provider, full_name, kind, page=1, *, client=None, sha=None):
     if kind not in {"commits","pulls","releases"}:
@@ -18,7 +19,10 @@ def fetch_metadata(provider, full_name, kind, page=1, *, client=None, sha=None):
         params["sha"]=sha
     url=provider.base+prefix+path+"/"+kind
     if client is not None:
-        return metadata_rows(client.get(url,headers=headers,params=params))
+        rows = worker_json(client, "GET", url, headers=headers, params=params, revalidate=page == 1 and not sha)
+        if not isinstance(rows, list) or len(rows) > 50:
+            raise ValueError("Invalid metadata page")
+        return rows
     with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as client:
         for attempt in range(3):
             try:
@@ -30,6 +34,20 @@ def fetch_metadata(provider, full_name, kind, page=1, *, client=None, sha=None):
             except httpx.TransportError:
                 if attempt==2: raise
                 time.sleep(2**attempt)
+
+def repository_available(provider, full_name, client):
+    """Whether the token can read the repository itself, to tell a disabled unit from a missing repository."""
+    path = "/".join(quote(part, safe="") for part in full_name.split("/"))
+    github = provider.base == "https://api.github.com"
+    url = provider.base + ("/repos/" if github else "/api/v1/repos/") + path
+    try:
+        worker_json(client, "GET", url,
+                    headers={"Authorization": ("Bearer " if github else "token ") + provider.token})
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in {401, 403, 404, 410, 451}:
+            return False
+        raise
+    return True
 
 def metadata_rows(response):
     response.raise_for_status()

@@ -9,9 +9,9 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
-from projectboard import core, detail_routes, issue_routes, issue_sync, workspaces
+from projectboard import comments, core, detail_routes, issue_routes, issue_sync, workspaces
 from projectboard.context_changes import ContextChange
-from projectboard.core import TaskCreate, TaskUpdate
+from projectboard.core import NewTask, TaskUpdate
 from projectboard.core_models import Project, Task
 from projectboard.issue_models import IssueSync, TaskComment, TaskIssueLink
 from projectboard.models import Membership, Workspace
@@ -31,7 +31,7 @@ def test_issue_sync_on_postgresql(monkeypatch):
     engine = create_engine(url)
     assert not set(inspect(engine).get_table_names()) - {"alembic_version"}
     factory = sessionmaker(bind=engine)
-    for module in (core, detail_routes, workspaces, issue_routes):
+    for module in (comments, core, detail_routes, workspaces, issue_routes):
         monkeypatch.setattr(module, "session_factory", lambda: factory)
     fake = FakeGitea()
     gitea = fake.client(monkeypatch)
@@ -54,7 +54,7 @@ def test_issue_sync_on_postgresql(monkeypatch):
                 db.get(IssueSync, pid).sync_after = None
             return issue_sync.sync_once(now=NOW + timedelta(minutes=minutes), gitea=gitea, factory=factory)
 
-        task = core.create_task(pid, TaskCreate(title="Journal driven"), "owner")
+        task = core.create_task(pid, NewTask(title="Journal driven"), "owner")
         tid = task["id"]
         detail_routes.add_item(pid, tid, detail_routes.Item(title="Check"), "owner", None)
         assert run(0)
@@ -81,6 +81,13 @@ def test_issue_sync_on_postgresql(monkeypatch):
             assert db.scalar(select(Task).where(Task.id == tid)).status == "ready"
             assert "issue_sync" not in set(db.scalars(select(ContextChange.entity).where(ContextChange.project_id == pid)))
 
+        # Closing the issue asks a person; it never finishes the task (PB-2102).
+        fake.issues[number]["state"] = "closed"
+        run(3.5)
+        with factory() as db:
+            assert db.get(Task, tid).status == "verification"
+        assert fake.issues[number]["state"] == "closed"
+
         # Only one worker claims a due project at a time.
         with factory() as db, db.begin():
             db.get(IssueSync, pid).sync_after = None
@@ -97,12 +104,13 @@ def test_issue_sync_on_postgresql(monkeypatch):
             db.get(IssueSync, pid).lease_until = None
 
         # The database refuses a second link to the same issue.
-        other = core.create_task(pid, TaskCreate(title="Other"), "owner")
+        other = core.create_task(pid, NewTask(title="Other"), "owner")
         with pytest.raises(IntegrityError):
             with factory() as db, db.begin():
                 db.add(TaskIssueLink(task_id=other["id"], repository_id=rid, issue_number=number, state="linked"))
 
-        issue_routes.add_comment(pid, tid, issue_routes.CommentInput(body="Evidence: CI green"), "owner", None)
+        posted = comments.add_comment(pid, tid, comments.CommentIn(body="Evidence: CI green"), "owner", None)
+        assert posted["issue_state"] == "pending" and posted["own"]
         run(5)
         assert [c["body"].splitlines()[0] for c in fake.comments[number]] == ["Evidence: CI green"]
         with factory() as db:

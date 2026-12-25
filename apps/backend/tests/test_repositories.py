@@ -18,6 +18,18 @@ def test_import_and_link(client,monkeypatch):
     assert c.post(base+"/sync").status_code==200
     rows=c.get(base).json()
     assert len(rows)==1
+    # PB-2104: the reason and the next attempt are visible, and refreshing the list ends the wait.
+    from datetime import datetime,timezone
+    from projectboard.repository_models import Repository
+    assert (rows[0]["last_error"],rows[0]["sync_failures"],rows[0]["synced_at"])==(None,0,None)
+    with core.session_factory()() as db,db.begin():
+        db.query(Repository).update({"last_error":"commits: HTTP 404","last_error_status":404,"sync_failures":6,
+                                     "sync_after":datetime(2099,1,1,tzinfo=timezone.utc)})
+    failed=c.get(base).json()[0]
+    assert (failed["last_error"],failed["last_error_status"],failed["sync_failures"])==("commits: HTTP 404",404,6)
+    assert failed["next_sync_at"].startswith("2099-01-01")
+    assert c.post(base+"/sync").status_code==200
+    assert c.get(base).json()[0]["next_sync_at"] is None
     p=c.post(f"/api/v1/workspaces/{wid}/projects",json={"name":"Test","key":"PB"}).json()
     link=f"/api/v1/projects/{p['id']}/repositories"
     assert c.put(link+"/"+rows[0]["id"]).status_code==200

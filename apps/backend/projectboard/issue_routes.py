@@ -1,17 +1,17 @@
-"""Issue-sync configuration, task comments and cross-project search."""
+"""Issue-sync configuration and cross-project search. Task comments live in comments.py."""
 import os
 from datetime import datetime, timezone
 from uuid import UUID
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select
+from . import responses as out
 from .agent_models import Agent
 from .auth import identity, is_delegated
-from .core import READ, WRITE, get_project
+from .core import READ, get_project
 from .core_models import Project, Task
 from .database import session_factory
-from .issue_models import IssueSync, TaskComment, TaskIssueLink
-from .lease_guard import enforce_lease
+from .issue_models import IssueSync, TaskIssueLink
 from .models import Membership
 from .repository_models import ProjectRepository, Repository
 from .workspaces import require_human
@@ -21,10 +21,6 @@ router = APIRouter(prefix="/api/v1")
 
 class IssueSyncInput(BaseModel):
     repository_id: UUID
-
-
-class CommentInput(BaseModel):
-    body: str = Field(min_length=1, max_length=10000)
 
 
 def sync_data(db, sync):
@@ -38,7 +34,7 @@ def sync_data(db, sync):
             "enabled_at": sync.enabled_at, "synced_at": sync.synced_at, "last_error": sync.last_error, "links": counts}
 
 
-@router.get("/projects/{pid}/issue-sync")
+@router.get("/projects/{pid}/issue-sync", responses=out.returns(out.IssueSyncOff | out.IssueSyncOn))
 def read_issue_sync(pid: UUID, subject: str = Depends(identity)):
     with session_factory()() as db:
         get_project(db, pid, subject, READ)
@@ -51,7 +47,7 @@ def read_issue_sync(pid: UUID, subject: str = Depends(identity)):
         return data
 
 
-@router.put("/projects/{pid}/issue-sync")
+@router.put("/projects/{pid}/issue-sync", responses=out.returns(out.IssueSyncOn))
 def enable_issue_sync(pid: UUID, body: IssueSyncInput, subject: str = Depends(identity)):
     with session_factory()() as db, db.begin():
         project = get_project(db, pid, subject, {"owner", "admin"}, True)
@@ -90,47 +86,11 @@ def disable_issue_sync(pid: UUID, subject: str = Depends(identity)):
             db.delete(sync)
 
 
-def comment_data(comment):
-    return {"id": comment.id, "task_id": comment.task_id, "author_kind": comment.author_kind, "author_name": comment.author_name, "body": comment.body,
-            "created_at": comment.created_at, "issue_state": comment.issue_state}
-
-
-@router.get("/projects/{pid}/tasks/{tid}/comments")
-def comments(pid: UUID, tid: UUID, subject: str = Depends(identity), offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
-    with session_factory()() as db:
-        get_project(db, pid, subject, READ)
-        if db.scalar(select(Task.id).where(Task.id == tid, Task.project_id == pid)) is None:
-            raise HTTPException(404, "Task not found")
-        rows = db.scalars(select(TaskComment).where(TaskComment.task_id == tid)
-                          .order_by(TaskComment.created_at, TaskComment.id).offset(offset).limit(limit))
-        return [comment_data(row) for row in rows]
-
-
-@router.post("/projects/{pid}/tasks/{tid}/comments", status_code=201)
-def add_comment(pid: UUID, tid: UUID, body: CommentInput, subject: str = Depends(identity), x_task_lease: str | None = Header(None)):
-    with session_factory()() as db, db.begin():
-        project = get_project(db, pid, subject, WRITE, True)
-        if project.status == "archived":
-            raise HTTPException(409, "Project archived")
-        if db.scalar(select(Task.id).where(Task.id == tid, Task.project_id == pid)) is None:
-            raise HTTPException(404, "Task not found")
-        agent = db.scalar(select(Agent).where(Agent.workspace_id == project.workspace_id, Agent.subject == subject))
-        if agent is not None:
-            # Agents comment only on work they hold a lease for; humans may always comment.
-            enforce_lease(db, project, tid, subject, x_task_lease, agent_required=True)
-        comment = TaskComment(task_id=tid, author_kind="agent" if agent is not None else "member", body=body.body,
-                              created_at=datetime.now(timezone.utc),
-                              issue_state="pending" if db.get(IssueSync, pid) is not None else None)
-        db.add(comment)
-        db.flush()
-        return comment_data(comment)
-
-
 def like(value: str) -> str:
     return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-@router.get("/search")
+@router.get("/search", responses=out.returns(out.GlobalSearchOut))
 def search(q: str = Query(min_length=1, max_length=200), subject: str = Depends(identity), limit: int = Query(20, ge=1, le=50)):
     """Search task and project titles and keys within the caller's grants."""
     query = q.strip()

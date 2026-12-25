@@ -1,5 +1,5 @@
 from uuid import UUID, uuid4
-from sqlalchemy import ForeignKey, String, Text, Integer, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, false, String, Text, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
@@ -15,11 +15,14 @@ class Project(Base):
     next_task_number: Mapped[int] = mapped_column(Integer, default=1)
 
 class Task(Base):
+    hermes_auto: Mapped[bool] = mapped_column(default=False, server_default=false())
     board_position:Mapped[int|None]=mapped_column(__import__('sqlalchemy').BigInteger,nullable=True)
     __tablename__ = "task"
+    # Indexes match migrations 0002, 0021 and 0027; the trigram indexes exist only on PostgreSQL (migration 0027).
     __table_args__ = (
         UniqueConstraint("project_id", "number"),
         UniqueConstraint("project_id", "import_key", name="uq_task_project_import_key"),
+        Index("ix_task_project_status_position", "project_id", "status", "board_position"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(ForeignKey("project.id"), index=True)
@@ -30,5 +33,5 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(32), default="backlog")
     priority: Mapped[str] = mapped_column(String(16), default="normal")
 
-    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("task.id"))
+    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("task.id"), index=True)
     blocker: Mapped[str | None] = mapped_column(String(2000))

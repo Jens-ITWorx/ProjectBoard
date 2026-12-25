@@ -8,7 +8,7 @@ Set `GITEA_BASE_URL` to the trusted HTTPS origin and grant `GITEA_TOKEN` read ac
 
 For Gitea webhooks, configure its webhook to POST to `/api/v1/webhooks/gitea` with `GITEA_WEBHOOK_SECRET`. The app checks the signature and delivery ID before enqueuing a linked repository. Verify that a real signed provider delivery is accepted and moves to processed after the worker runs. An authenticated Git read alone establishes connectivity and scope.
 
-The worker schedules the oldest due repository first. Each turn reads the newest commits, PRs and releases and at most one extra page per kind. Commit backfill and catch-up are pinned to immutable SHAs and resume from PostgreSQL after a restart. PRs and releases are refreshed on the first page every turn, and older pages are revisited because their state can change. A commit catch-up takes precedence over historical backfill for that repository. A failed provider request is retried on a later turn.
+The worker schedules the oldest due repository first. Each turn reads the newest commits, PRs and releases and at most one extra page per kind. Commit backfill and catch-up are pinned to immutable SHAs and resume from PostgreSQL after a restart. PRs and releases are refreshed on the first page every turn, and older pages are revisited because their state can change. A commit catch-up takes precedence over historical backfill for that repository. A failed provider request is retried on a later turn. While nothing of a repository can be read, the wait gets longer, and `last_error`, `last_error_status`, `sync_failures` and `next_sync_at` in `GET /workspaces/{wid}/repositories` say why and until when; see [Maintenance](MAINTENANCE.md#what-to-watch). Pull requests or releases that are switched off in the repository count as empty. Only repositories that are linked to a project are read.
 
 `GITEA_SYNC_INTERVAL` is the minimum time between attempts per repository, with a default of 300 seconds. A healthy worker heartbeat confirms that the loop is running. To verify freshness, inspect `repository.synced_at`. An empty timestamp means the first successful recent-data pass is pending. A populated timestamp confirms that recent metadata and any commit catch-up reached the observed head at that time. Historical backfill can still be in progress. Inspect `repository.sync_checkpoint` to see which pages remain. Verify after a worker restart that a large repository advances its saved page while a small repository reaches its current head.
 
@@ -18,7 +18,7 @@ A project can keep its tasks in two-way sync with the issues of one linked Gitea
 
 ### Set up
 
-1. Create a Gitea bot account with collaborator access only to the repositories that sync. Give it an access token with the `write:issue` scope and set it as `GITEA_ISSUE_TOKEN` for the repository worker. This token is separate from the read-only `GITEA_TOKEN`. The worker never uses `GITEA_ISSUE_TOKEN` for anything other than issues, labels and issue comments on linked repositories of the configured `GITEA_BASE_URL`.
+1. Create a Gitea bot account with collaborator access only to the repositories that sync. Give it an access token with the `write:issue` scope and set it as `GITEA_ISSUE_TOKEN` for the repository worker. Set `GITEA_ISSUE_BOT` to the login of that account: hidden markers count only when it wrote them, and a token with only this scope cannot look up its own login. This token is separate from the read-only `GITEA_TOKEN`. The worker never uses `GITEA_ISSUE_TOKEN` for anything other than issues, labels and issue comments on linked repositories of the configured `GITEA_BASE_URL`.
 2. Run the worker with the `repository-sync` Compose profile. `GITEA_ISSUE_SYNC_INTERVAL` sets the minimum time between passes per project. The default is 60 seconds and the minimum is 30.
 3. Link the repository to the project. Then a human owner or administrator enables sync under **Repositories → Gitea issue sync**, or with `PUT /api/v1/projects/{id}/issue-sync` and body `{"repository_id": "<uuid>"}`. `DELETE` disables sync, and unlinking the repository disables it too. `GET` shows the latest pass, link counts and failing tasks.
 4. Add `Issues` and `Issue Comment` to the Gitea webhook events, next to Push and Pull Request. A signed `issues` delivery makes that project's next pass due at once. The worker re-reads the issues from Gitea and does not trust the webhook payload. Without the webhook, polling within the interval picks up changes.
@@ -29,12 +29,12 @@ A project can keep its tasks in two-way sync with the issues of one linked Gitea
 | --- | --- |
 | Title | Title (Gitea limits titles to 255 characters) |
 | Description | Issue text outside the managed blocks |
-| Checklist | Task list between `<!-- projectboard:checklist -->` markers. Items are matched by position. |
+| Checklist | Task list between `<!-- projectboard:checklist -->` markers. An item is matched by its title, so it keeps its identity when lines move; a changed title in the same place is a rename. |
 | Status | One label `status/inbox` … `status/cancelled`, which the worker creates when missing. Done and Cancelled close the issue, Inbox to In progress keep it open. |
 | Task identity | A hidden `<!-- projectboard:task <uuid> -->` marker and the task key at the end of the issue text |
 | Comments | Both ways. ProjectBoard comments are posted on the issue with a hidden marker. Gitea comments become task comments with author `gitea` and the Gitea login, and edits in Gitea update them. Deleting a comment in Gitea does not remove it in ProjectBoard. |
 
-Closing an issue without changing its label completes the task when ProjectBoard's gates allow it: required criteria verified, checklist complete and subtasks finished. Otherwise the task moves to Verification and the issue stays closed. Reopening a Done or Cancelled issue moves the task to Backlog. Setting a `status/...` label sets that status under the same gates. A refused status is corrected on the issue during the next pass. Changes from Gitea do not wait for task leases; an agent holding a lease sees them in `project_changes` and its next work pack.
+Gitea never finishes a task. Closing an issue, also through a merge, or setting `status/done` or `status/cancelled` moves the task to Verification, and the issue stays closed until a person decides in ProjectBoard. Reopening a Done or Cancelled issue moves the task to Backlog. Setting a `status/...` label sets that status under the same gates. A refused status is corrected on the issue during the next pass. Changes from Gitea do not wait for task leases; an agent holding a lease sees them in `project_changes` and its next work pack.
 
 ### First pass, echoes and duplicates
 
@@ -54,7 +54,7 @@ To qualify the policy, use full commit SHAs from a successful and failed run on 
 
 ## Native provider sync
 
-An owner or administrator enables a provider in the project's Integrations section. Use its generated integration UUID without hyphens, uppercased, in the variable names below. Put the variables in a restricted `integration-secrets.env` outside version control. Restart the API and integration worker after changes.
+An owner or administrator enables a provider in the project's Integrations section. Use its generated integration UUID without hyphens, uppercased, in the variable names below. Put the variables in a restricted file outside version control and, in production, outside the release folder. `INTEGRATION_ENV_FILE` is its path (default `./integration-secrets.env`), and `compose.production.yaml` refuses to start without it. Recreate the API and integration worker after changes.
 
 - `PROJECTBOARD_INTEGRATION_<ID>_URL` is the provider's approved HTTPS origin.
 - `PROJECTBOARD_INTEGRATION_<ID>_TARGET` is the provider's repository, service or project identifier. ModelForge uses a fixed readiness endpoint.
@@ -74,7 +74,7 @@ For staging acceptance, use representative authorized records, execute Sync, and
 
 ### Provider status for assistants and operators
 
-Use the project UI or MCP `integration_health` to distinguish a disabled provider, missing configuration, a provider waiting for its first observation, a recorded success and a failure requiring attention. A successful scoped sync may return zero records. Inspect its timestamp and accepted count before reporting current evidence. Configure the approved upstream target and credential separately for each production project. ModelForge uses a fixed readiness path and needs no target identifier.
+Use the project UI or MCP `integration_health` to distinguish a disabled provider, missing configuration, a provider waiting for its first observation, a recorded success and a failure requiring attention. The status comes from recorded runs and events, so it is also right when the API does not have the settings that the worker uses. `overdue: true` with state `attention` means that an enabled integration ran before but has had no run for `PROJECTBOARD_INTEGRATION_STALE_AFTER` seconds; the integration worker is then unhealthy too. A successful scoped sync may return zero records. Inspect its timestamp and accepted count before reporting current evidence. Configure the approved upstream target and credential separately for each production project. ModelForge uses a fixed readiness path and needs no target identifier.
 
 
 ## Recover a failed sync

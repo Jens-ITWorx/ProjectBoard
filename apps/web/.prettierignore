@@ -1,0 +1,8 @@
+dist
+node_modules
+package-lock.json
+src/api/schema.d.ts
+openapi.json
+tests/e2e/.oidc
+test-results
+playwright-report

@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import DateTime,func
 from uuid import UUID
-from sqlalchemy import BigInteger,Integer,Text,JSON
+from sqlalchemy import BigInteger,Integer,Text,JSON,String
 from sqlalchemy.orm import Mapped,mapped_column
 from .database import Base
 
@@ -13,3 +13,5 @@ class ContextChange(Base):
     entity:Mapped[str]=mapped_column(Text)
     operation:Mapped[str]=mapped_column(Text)
     record:Mapped[dict]=mapped_column(JSON)
+    # PB-1302: OIDC subject of the request that caused the change (PostgreSQL default reads projectboard.actor); null for system work.
+    actor:Mapped[str|None]=mapped_column(String(255),nullable=True)

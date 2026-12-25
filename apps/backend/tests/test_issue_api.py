@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from test_core_api import client  # noqa: F401
-from projectboard import agent_routes, core, issue_routes, repository_routes, webhooks
+from projectboard import agent_routes, comments, core, issue_routes, repository_routes, webhooks
 from projectboard.auth import identity
 from projectboard.issue_models import IssueSync, TaskComment
 from projectboard.main import app
@@ -15,7 +15,7 @@ from projectboard.repository_models import Repository
 
 
 def setup(c, wid, monkeypatch):
-    for module in (agent_routes, issue_routes, repository_routes, webhooks):
+    for module in (agent_routes, comments, issue_routes, repository_routes, webhooks):
         monkeypatch.setattr(module, "session_factory", core.session_factory)
     project = c.post(f"/api/v1/workspaces/{wid}/projects", json={"name": "Sync", "key": "PB"}).json()
     other = c.post(f"/api/v1/workspaces/{wid}/projects", json={"name": "Hidden", "key": "HID"}).json()
@@ -106,6 +106,16 @@ def test_issue_sync_configuration_and_webhook_hint(client, monkeypatch):
     with factory() as db:
         due = db.get(IssueSync, UUID(project["id"])).sync_after
         assert due.year < 2099
+    with factory.begin() as db:
+        db.get(IssueSync, UUID(project["id"])).sync_after = datetime(2099, 1, 1)
+        db.get(Repository, UUID(rid)).sync_after = datetime(2099, 1, 1)
+    assert c.post("/api/v1/webhooks/gitea", content=raw, headers=headers).status_code == 202
+    with factory() as db:
+        assert db.get(IssueSync, UUID(project["id"])).sync_after.year == 2099
+    headers.update({"X-Gitea-Delivery": "d-2", "X-Gitea-Event": "push"})
+    assert c.post("/api/v1/webhooks/gitea", content=raw, headers=headers).status_code == 202
+    with factory() as db:
+        assert db.get(Repository, UUID(rid)).sync_after.year < 2099
 
     assert c.delete(base + f"/repositories/{rid}").status_code == 204
     assert c.get(base + "/issue-sync").json() == {"enabled": False}

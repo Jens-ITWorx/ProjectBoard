@@ -1,0 +1,24 @@
+# E2E overlay (PB-1305): docker compose -f compose.yaml -f compose.e2e.yaml up -d --build --wait
+# Adds a test OIDC provider that only publishes the JWKS from apps/web/tests/e2e/.oidc (created by
+# `node apps/web/tests/e2e/oidc.mjs keys`), and points the API at it. Never use this overlay for a real deployment.
+services:
+  oidc:
+    image: python:3.12-alpine
+    command: ["python", "-m", "http.server", "8000", "--directory", "/srv"]
+    volumes:
+      - ./apps/web/tests/e2e/.oidc/jwks.json:/srv/jwks.json:ro
+    read_only: true
+    user: "65534"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/jwks.json', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  api:
+    environment:
+      OIDC_JWKS_URL: http://oidc:8000/jwks.json
+      # The suite shares one token and sends far more requests per minute than a person does.
+      PROJECTBOARD_RATE_LIMIT: "100000"
+    depends_on:
+      oidc:
+        condition: service_healthy

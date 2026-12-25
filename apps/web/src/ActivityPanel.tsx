@@ -1,10 +1,91 @@
-import {useEffect,useState} from "react";
-type Activity={seq:number;entity:string;operation:string;recorded_at:string|null};
-export function ActivityPanel({pid,token}:{pid:string;token:string}){
- const [events,setEvents]=useState<Activity[]>([]),[unread,setUnread]=useState(0),[next,setNext]=useState<number|null>(null),[error,setError]=useState("");
- const base="/api/v1/projects/"+pid;
- async function api<T>(path:string,method="GET",signal?:AbortSignal):Promise<T>{const r=await fetch(base+path,{method,signal,headers:{Authorization:"Bearer "+token}});if(!r.ok)throw Error("Activity request failed");return r.json()}
- async function load(signal?:AbortSignal){const [a,n]=await Promise.all([api<{events:Activity[];next:number|null}>("/activity","GET",signal),api<{unread:number}>("/notifications","GET",signal)]);setEvents(a.events);setNext(a.next);setUnread(n.unread)}
- useEffect(()=>{const c=new AbortController();load(c.signal).catch(e=>{if(!c.signal.aborted)setError(String(e))});return()=>c.abort()},[pid,token]);
- return <section><h2>Activity & notifications</h2><p role="status">{unread} unread changes</p>{error&&<p role="alert">{error}</p>}<button onClick={()=>void api("/notifications/read","POST").then(()=>load()).catch(e=>setError(String(e)))}>Mark all read</button><button onClick={()=>void load().catch(e=>setError(String(e)))}>Refresh</button>{events.map(e=><article key={e.seq}>{e.entity.replaceAll("_"," ")} · {e.operation.toLowerCase()} <small>#{e.seq} · {e.recorded_at?new Date(e.recorded_at).toLocaleString():"Unknown time"}</small><button onClick={()=>void api("/notifications/"+e.seq+"/read","POST").then(()=>load()).catch(e=>setError(String(e)))}>Mark read</button></article>)}{next!==null&&<button onClick={()=>void api<{events:Activity[];next:number|null}>("/activity?before="+next).then(a=>{setEvents(v=>[...v,...a.events]);setNext(a.next)}).catch(e=>setError(String(e)))}>Load older activity</button>}</section>
+import {useInfiniteQuery, useQuery} from "@tanstack/react-query";
+import {CheckCheck, RefreshCw} from "lucide-react";
+import {errorText, keys, useAction, useApi} from "./api/react";
+import {useI18n} from "./i18n";
+import {ActivityEntry} from "./ActivityEntry";
+import {Button, EmptyState, Skeleton} from "./ui";
+import type {Schemas} from "./api/queries";
+
+type ActivityPage = Schemas["ActivityPage"];
+
+export function ActivityPanel({wid, pid}: {wid: string; pid: string}) {
+  const api = useApi();
+  const {t} = useI18n();
+  const action = useAction();
+  const base = "/projects/" + pid;
+  const activity = useInfiniteQuery({
+    queryKey: keys.project(pid, "activity"),
+    queryFn: ({signal, pageParam}) =>
+      api.get<ActivityPage>(base + "/activity" + (pageParam === null ? "" : "?before=" + pageParam), signal),
+    initialPageParam: null as number | null,
+    getNextPageParam: last => last.next ?? undefined,
+  });
+  const notifications = useQuery({
+    queryKey: keys.project(pid, "notifications"),
+    queryFn: ({signal}) => api.get<Schemas["UnreadOut"]>(base + "/notifications", signal),
+  });
+  const events = activity.data?.pages.flatMap(p => p.events).filter(e => !e.quiet) ?? [];
+  const error = errorText(action.error, activity.error, notifications.error);
+  const refresh = () => Promise.all([activity.refetch(), notifications.refetch()]);
+  const unread = notifications.data?.unread ?? 0;
+
+  return (
+    <>
+      <div className="actions">
+        <p role="status" className="grow">
+          {notifications.data?.more ? t("activity.unreadMore", {count: unread}) : t("activity.unread", {count: unread})}
+        </p>
+        <Button
+          icon={CheckCheck}
+          disabled={!unread}
+          busy={action.busy}
+          onClick={() =>
+            void action.run(
+              () => api.post(base + "/notifications/read"),
+              keys.project(pid, "notifications"),
+              keys.project(pid, "activity"),
+            )
+          }
+        >
+          {t("activity.markAll")}
+        </Button>
+        <Button variant="ghost" icon={RefreshCw} busy={activity.isFetching} onClick={() => void refresh()}>
+          {t("common.refresh")}
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {activity.isPending && <Skeleton lines={5} />}
+      {activity.isSuccess && events.length === 0 && <EmptyState title={t("activity.empty")} />}
+      {events.length > 0 && (
+        <ul className="activity-list">
+          {events.map(e => (
+            <ActivityEntry key={e.seq} event={e} wid={wid} pid={pid}>
+              {e.unread && (
+                <Button
+                  variant="ghost"
+                  disabled={action.busy}
+                  onClick={() =>
+                    void action.run(
+                      () => api.post(base + "/notifications/read-items", {seqs: e.seqs ?? [e.seq]}),
+                      keys.project(pid, "notifications"),
+                      keys.project(pid, "activity"),
+                    )
+                  }
+                >
+                  {t("activity.markRead")}
+                </Button>
+              )}
+            </ActivityEntry>
+          ))}
+        </ul>
+      )}
+      {activity.hasNextPage && (
+        <p style={{marginTop: 12}}>
+          <Button busy={activity.isFetchingNextPage} onClick={() => void activity.fetchNextPage()}>
+            {t("activity.older")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
 }

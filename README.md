@@ -5,7 +5,7 @@
 Manage a project on a Kanban board, connect it to issues and pull requests, and keep acceptance criteria and verification evidence alongside each task. ProjectBoard runs on your own infrastructure and supports an OpenID Connect provider you control.
 
 - **Planning**: projects, tasks with stable keys, nested subtasks, checklists, dependencies, milestones, an inbox, templates and recurring tasks.
-- **Boards and views**: a workspace dashboard, a Kanban board with persistent card order, a list layout and a dependency view. The web app is an installable, responsive PWA.
+- **Boards and views**: a Kanban board per project and one for all projects, with drag and drop on desktop and phone; the same tasks on a timeline or in a table; a page for today. Light and dark theme, installable as a PWA.
 - **Git integration**: Gitea first, with an optional GitHub provider. Repository discovery, many-to-many project links, signed webhooks, incremental sync of commits, pull requests and releases, and two-way sync between tasks and Gitea issues.
 - **Verification**: acceptance criteria, evidence with provenance, a review queue, completion gates and CI status attestation from the Git provider.
 - **AI-assisted work**: an MCP server (HTTP and stdio) with scoped per-project agent grants, atomic task leases with fencing tokens, work packs and handoffs. Remote connectors such as ChatGPT can search, propose and update tasks under their own grant-limited identity. ProjectBoard itself does not need an LLM.
@@ -13,7 +13,9 @@ Manage a project on a Kanban board, connect it to issues and pull requests, and 
 
 [Quick start](#quick-start) · [Example workflow](#example-workflow) · [Architecture](#architecture) · [Security](docs/SECURITY.md)
 
-![ProjectBoard showing synthetic tasks and a completed backup-restore checklist](docs/screenshots/release-rehearsal.webp)
+![The board of one project in the light theme, with synthetic tasks](docs/screenshots/board-light.webp)
+
+![All projects on one board in the dark theme, with synthetic tasks](docs/screenshots/board-dark.webp)
 
 ## Architecture
 
@@ -22,7 +24,7 @@ Manage a project on a Kanban board, connect it to issues and pull requests, and 
 | Web app | React 19, TypeScript, Vite; OIDC authorization code flow with PKCE |
 | API | Python 3.12, FastAPI, SQLAlchemy 2, Alembic |
 | Database | PostgreSQL 17 |
-| Workers | Repository sync and integration workers, built from the API image |
+| Workers | Repository sync and integration workers in Python, built from the API image. The Rust versions in `apps/*-rust` are pilots and not in use |
 | Identity | Any OpenID Connect provider (tested with Authentik) |
 | Observability | Prometheus metrics, optional OpenTelemetry collector |
 
@@ -34,7 +36,7 @@ Requirements: Docker with Compose v2.24 or newer, and an OpenID Connect provider
 
 ```sh
 cp .env.example .env
-# Set the database passwords and the OIDC_* values in .env
+# Fill in the four database values and the OIDC_* values in .env
 docker compose up --build --wait
 docker compose exec api python -m projectboard.provision "Personal" "<your OIDC subject>"
 ```
@@ -54,12 +56,15 @@ This workflow needs an OIDC sign-in and can run without connecting a Git provide
 
 ## Development
 
+The tasks of this project are in ProjectBoard itself; that is the only register. The [roadmap](ROADMAP.md) lists what each version brought. Work in a clone of `main`: on the maintainer's machine that is the folder `projectboard-main`, and other ProjectBoard folders there are old. Put the task key in the commit message.
+
 Backend, from `apps/backend`:
 
 ```sh
 uv sync --locked --extra test --extra mcp --group audit
 uv run ruff check --select E9,F63,F7,F82 .
 uv run ruff check --select S projectboard
+uv run mypy
 uv run python -m pytest
 ```
 
@@ -70,6 +75,7 @@ Frontend, from `apps/web`:
 ```sh
 npm ci
 npm run dev            # development server
+npm run lint && npm run format:check && npm test
 npm run build          # type check, production build and bundle size check
 npm run test:browser   # Playwright, after a build
 ```
@@ -83,7 +89,7 @@ apps/backend   FastAPI service, workers, MCP server, Alembic migrations and test
 apps/web       React web app and Playwright tests
 deploy         PostgreSQL and OpenTelemetry collector images and configuration
 docs           Product, architecture and operations documentation
-scripts        Backup, restore and Compose qualification scripts
+scripts        Backup, restore, release check and Compose qualification scripts
 ```
 
 ## Documentation
@@ -96,8 +102,8 @@ scripts        Backup, restore and Compose qualification scripts
 | [API](docs/API.md) | REST endpoints, import and export formats |
 | [MCP](docs/MCP.md) | Connecting AI assistants and the agent workflow |
 | [Integrations](docs/INTEGRATIONS.md) | Git providers, CI evidence and native provider sync |
-| [Deployment](docs/DEPLOYMENT.md) | Installation, upgrades and telemetry |
-| [Maintenance](docs/MAINTENANCE.md) | Backups, restores and recovery |
+| [Deployment](docs/DEPLOYMENT.md) | Installation, configuration and upgrades |
+| [Maintenance](docs/MAINTENANCE.md) | Backups, restore rehearsal, monitoring and retention |
 | [Security](docs/SECURITY.md) | Security model and controls |
 | [Testing](docs/TESTING.md) | Local and CI verification |
 | [UX design](docs/UX_DESIGN.md) | Interface guidelines |

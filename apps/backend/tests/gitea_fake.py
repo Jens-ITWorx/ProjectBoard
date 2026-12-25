@@ -15,10 +15,12 @@ class FakeGitea:
         self.comment_ids = 0
         self.writes = []
         self.fail = None
+        self.knows_itself = True
 
-    def add_issue(self, title, body="", state="open", labels=()):
+    def add_issue(self, title, body="", state="open", labels=(), login="someone"):
         number = len(self.issues) + 1
         self.issues[number] = {"number": number, "title": title, "body": body, "state": state, "pull_request": None,
+                               "user": {"login": login},
                                "labels": [self.label(name) for name in labels]}
         return self.issues[number]
 
@@ -35,6 +37,8 @@ class FakeGitea:
             return httpx.Response(500, json={"message": "unavailable"})
         assert request.headers["Authorization"] == "token issue-token"
         path = request.url.path
+        if path == "/api/v1/user":
+            return httpx.Response(200, json={"login": "bot"}) if self.knows_itself else httpx.Response(403, json={})
         match = re.fullmatch(r"/api/v1/repos/owner/repo(/.*)", path)
         if match is None:
             return httpx.Response(404, json={})
@@ -42,9 +46,13 @@ class FakeGitea:
         body = json.loads(request.content) if request.content else None
         if method != "GET":
             self.writes.append((method, rest, body))
+        def page(rows):
+            num, size = int(request.url.params.get("page", 1)), int(request.url.params.get("limit", 50))
+            return rows[(num - 1) * size:num * size]
+
         if rest == "/labels":
             if method == "GET":
-                return httpx.Response(200, json=list(self.labels.values()))
+                return httpx.Response(200, json=page(list(self.labels.values())))
             return httpx.Response(201, json=self.label(body["name"]))
         if rest == "/issues":
             if method == "GET":
@@ -52,12 +60,12 @@ class FakeGitea:
                 rows = [i for i in self.issues.values() if not q or q in i["body"] or q in i["title"]]
                 page, limit = int(request.url.params.get("page", 1)), int(request.url.params["limit"])
                 return httpx.Response(200, json=rows[(page - 1) * limit:page * limit])
-            issue = self.add_issue(body["title"], body["body"])
+            issue = self.add_issue(body["title"], body["body"], login="bot")
             by_id = {label["id"]: label for label in self.labels.values()}
             issue["labels"] = [by_id[i] for i in body.get("labels", [])]
             return httpx.Response(201, json=issue)
         if rest == "/issues/comments":
-            return httpx.Response(200, json=[c for rows in self.comments.values() for c in rows])
+            return httpx.Response(200, json=page([c for rows in self.comments.values() for c in rows]))
         match = re.fullmatch(r"/issues/(\d+)(/.*)?", rest)
         number, tail = int(match.group(1)), match.group(2) or ""
         if number not in self.issues:
@@ -78,7 +86,7 @@ class FakeGitea:
         if tail == "/comments":
             rows = self.comments.setdefault(number, [])
             if method == "GET":
-                return httpx.Response(200, json=rows)
+                return httpx.Response(200, json=page(rows))
             rows.append(self.make_comment(number, body["body"], "bot"))
             return httpx.Response(201, json=rows[-1])
         return httpx.Response(404, json={})

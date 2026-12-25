@@ -14,7 +14,7 @@ class Milestone(Base):
 class TaskPlan(Base):
     __tablename__="task_plan"
     task_id:Mapped[UUID]=mapped_column(ForeignKey("task.id"),primary_key=True)
-    assignee:Mapped[str|None]=mapped_column(String(255))
+    assignee:Mapped[str|None]=mapped_column(String(255),index=True)
     due_date:Mapped[date|None]=mapped_column(Date)
     milestone_id:Mapped[UUID|None]=mapped_column(ForeignKey("milestone.id"))
 

@@ -1,0 +1,291 @@
+/* PB-1701. The project in time. */
+.timeline-bar {
+  margin-bottom: 14px;
+  gap: 8px 18px;
+}
+.timeline-scroll {
+  container-type: inline-size;
+  position: relative;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+  scrollbar-width: thin;
+}
+.timeline-track {
+  position: relative;
+}
+.timeline-ticks {
+  display: flex;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+}
+.timeline-ticks span {
+  flex: none;
+  height: 26px;
+  line-height: 26px;
+  border-left: 1px solid var(--hairline);
+}
+.timeline-ticks i {
+  position: sticky;
+  left: 0;
+  padding: 0 7px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.timeline-ticks.upper {
+  color: var(--text);
+  font-weight: var(--w-strong);
+}
+.timeline-ticks.lower {
+  border-bottom: 1px solid var(--border);
+}
+.scale-week .lower .weekend {
+  background: var(--sunk);
+}
+.timeline-lanes {
+  position: relative;
+  background-image: linear-gradient(90deg, var(--hairline) 1px, transparent 1px);
+}
+.timeline-now {
+  position: absolute;
+  inset: 0 auto 0;
+  width: 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.timeline-now span {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  padding: 1px 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 12px;
+  font-weight: var(--w-strong);
+}
+.timeline-flag {
+  position: absolute;
+  width: 170px;
+  --flag: var(--primary);
+}
+.timeline-flag::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100vh;
+  border-left: 2px dotted color-mix(in srgb, var(--flag) 45%, transparent);
+}
+.timeline-flag button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: var(--flag);
+  color: var(--bg);
+  font-size: 12.5px;
+  font-weight: var(--w-strong);
+  cursor: pointer;
+}
+.timeline-flag svg {
+  flex: none;
+}
+.timeline-flag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-flag.late {
+  --flag: var(--critical);
+}
+.timeline-flag.complete {
+  --flag: var(--success);
+}
+.timeline-lanes {
+  overflow: clip;
+}
+.chip-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  font-size: 13px;
+  cursor: grab;
+}
+.timeline-lanes > .chip-card {
+  position: absolute;
+}
+.chip-card a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 32px;
+  color: var(--text);
+  font-weight: var(--w-strong);
+  text-decoration: none;
+}
+.chip-card a:hover {
+  text-decoration: underline;
+}
+.chip-card.closed a {
+  color: var(--muted);
+  font-weight: var(--w-body);
+}
+.chip-card .card-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chip-card .card-due:not(.late) svg {
+  display: none;
+}
+.chip-card .card-due.late {
+  color: var(--critical);
+}
+.chip-card .card-due.soon {
+  color: var(--warning);
+}
+.chip-card.lifted {
+  display: flex;
+  opacity: 0.35;
+}
+.dragging-card .timeline-lanes > :not(.timeline-day) {
+  pointer-events: none;
+}
+.timeline-day {
+  position: absolute;
+  inset-block: 0;
+}
+.timeline-day.over {
+  z-index: 3;
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.timeline-day span {
+  position: absolute;
+  top: 28px;
+  left: 100%;
+  padding: 2px 9px;
+  border-radius: 0 5px 5px 0;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 13px;
+  font-weight: var(--w-strong);
+  white-space: nowrap;
+}
+.timeline-empty {
+  position: sticky;
+  width: min(340px, 100cqi - 24px);
+  left: max(12px, 50cqi - 170px);
+  margin: 0;
+  padding: 14px;
+  translate: 0 64px;
+  text-align: center;
+  text-wrap: balance;
+  background: var(--surface);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.timeline-loose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.timeline-loose h2,
+.tray h2 {
+  font-size: 15px;
+}
+.timeline-loose h2 {
+  margin-right: 8px;
+}
+.tray {
+  margin-top: 16px;
+  padding: 14px 16px 16px;
+  border-radius: 10px;
+  background: var(--sunk);
+}
+.tray.over {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.tray-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tray .chip-card {
+  width: min(250px, 100%);
+}
+.waiting {
+  margin-top: 16px;
+}
+.waiting > summary {
+  min-height: 44px;
+  line-height: 44px;
+  font-weight: var(--w-strong);
+  cursor: pointer;
+}
+.waiting .section {
+  margin: 0;
+}
+/* The fold-out line above already says it. */
+.waiting .section > h2 {
+  display: none;
+}
+.milestone-tasks {
+  margin-top: 18px;
+}
+@media (pointer: coarse) {
+  .chip-card,
+  .timeline-flag button {
+    height: 44px;
+  }
+  .chip-card a {
+    line-height: 42px;
+  }
+}
+@media (max-width: 700px) {
+  .timeline-bar {
+    gap: 8px;
+  }
+  .timeline-bar .segments {
+    flex-basis: 200px;
+  }
+  .timeline-bar > .btn {
+    padding-inline: 10px;
+  }
+  .timeline-bar .spacer {
+    display: none;
+  }
+  .tray .chip-card,
+  .chip-card.card-ghost:not(:has(.card-due)) {
+    width: 100%;
+    height: auto;
+  }
+  .tray .chip-card a,
+  .chip-card.card-ghost:not(:has(.card-due)) a {
+    padding-block: 11px;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

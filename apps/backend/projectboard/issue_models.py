@@ -13,6 +13,7 @@ class IssueSync(Base):
     project_id: Mapped[UUID] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
     repository_id: Mapped[UUID] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"), unique=True)
     enabled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resume: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     cursor: Mapped[int | None] = mapped_column(BigInteger)
     since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sync_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -27,8 +28,9 @@ class TaskIssueLink(Base):
     task_id: Mapped[UUID] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), primary_key=True)
     repository_id: Mapped[UUID] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"), index=True)
     issue_number: Mapped[int | None] = mapped_column(Integer)
-    # creating: reserved before the provider call; linked: in sync; error: retried on every pass.
+    # creating: reserved before the provider call; linked: in sync; error: retried when due.
     state: Mapped[str] = mapped_column(String(16), default="creating")
+    retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     snapshot: Mapped[dict | None] = mapped_column(JSON)
     last_error: Mapped[str | None] = mapped_column(String(300))
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -38,6 +40,8 @@ class TaskComment(Base):
     __tablename__ = "task_comment"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     task_id: Mapped[UUID] = mapped_column(ForeignKey("task.id", ondelete="CASCADE"), index=True)
+    # Subject of the member or agent who wrote it (migration 0031); None for comments written in Gitea.
+    author: Mapped[str | None] = mapped_column(String(255))
     author_kind: Mapped[str] = mapped_column(String(16))  # member, agent or gitea
     author_name: Mapped[str | None] = mapped_column(String(100))  # Gitea login for comments made in Gitea
     body: Mapped[str] = mapped_column(Text)

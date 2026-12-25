@@ -7,11 +7,12 @@ case "${1:-}" in
   --scan-images) scan_images=1 ;;
   *) exit 2 ;;
 esac
+command -v gpg >/dev/null || { echo "gpg is required for the backup rehearsal" >&2; exit 1; }
 docker compose version
 docker info --format 'Docker server {{.ServerVersion}}'
 work=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="pb-gate-$$-$RANDOM"
-export COMPOSE_FILE=compose.yaml:compose.telemetry.yaml
+export COMPOSE_FILE=compose.yaml:compose.telemetry.yaml:compose.mcp.yaml
 export COMPOSE_PROFILES=repository-sync
 export PROJECTBOARD_PORT=0
 export POSTGRES_PASSWORD="$(openssl rand -hex 18)"
@@ -25,6 +26,11 @@ export GITEA_WEBHOOK_SECRET=""
 
 export GITEA_OPERATOR_SUBJECTS=""
 export BACKUP_DIR="$work/backups" BACKUP_RETENTION_DAYS=14
+export BACKUP_PASSPHRASE_FILE="$work/passphrase"
+unset BACKUP_ALLOW_PLAINTEXT
+# The MCP container only has to start and refuse anonymous requests here; it never reaches this address.
+export PROJECTBOARD_API_URL=https://projectboard.invalid
+unset INTEGRATION_ENV_FILE
 case "$(uname -s)" in MINGW*|MSYS*) export COMPOSE_PATH_SEPARATOR=: MSYS_NO_PATHCONV=1;; esac
 if [ -f integration-secrets.env ]; then
   echo "Use a clean checkout for Compose qualification" >&2
@@ -36,7 +42,7 @@ cleanup() {
   trap - EXIT
   if ((result)); then
     docker compose ps --all || true
-    docker compose logs --tail 30 web api migrate repository-worker integration-worker collector || true
+    docker compose logs --tail 30 web api migrate repository-worker integration-worker collector mcp || true
   fi
   docker compose down --volumes --remove-orphans || result=1
   rm -r -- "$work"
@@ -45,8 +51,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-docker compose run --build --rm --no-deps collector validate --config=/etc/otelcol/config.yaml
-docker compose up --build --wait --wait-timeout 180
+python3 scripts/build-ci-stack.py
+docker compose run --rm --no-deps collector validate --config=/etc/otelcol/config.yaml
+docker compose up --no-build --wait --wait-timeout 180
 url="http://$(docker compose port web 8080)"
 # Container health can precede readiness of Docker's published loopback port.
 # Retry initial transport failures before checking the response from nginx.
@@ -59,6 +66,10 @@ grep -q '<title>ProjectBoard</title>' "$work/index.html"
 curl -sS --max-time 5 -w '\n%{http_code}\n' "$url/api/v1/workspaces" > "$work/anonymous-response"
 test "$(tail -n 1 "$work/anonymous-response")" = 401
 test "$(docker compose exec -T api id -u | tr -d '\r')" = 10001
+for service in api web db integration-worker repository-worker mcp collector; do
+  limits=$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.State.Health.Status}}' "$(docker compose ps -q "$service")")
+  test "$limits" = 'true [ALL] healthy' || { echo "$service: $limits" >&2; exit 1; }
+done
 
 docker compose exec -T api python -c '
 from sqlalchemy import text
@@ -80,9 +91,14 @@ grep -E 'Traces.*"spans": [1-9]' "$work/collector.log"
 
 workspace=$(docker compose exec -T api python -m projectboard.provision 'Recovery fixture' recovery-fixture | tr -d '\r')
 mkdir -p "$BACKUP_DIR"
+(umask 077; openssl rand -hex 32 > "$BACKUP_PASSPHRASE_FILE")
+if sh scripts/backup-age.sh; then exit 1; fi
 touch -t 200001010000 "$BACKUP_DIR/projectboard-expired.dump" "$BACKUP_DIR/projectboard-expired.dump.sha256"
 touch -t 200001010000 "$BACKUP_DIR/keep.txt"
 dump=$(sh scripts/backup.sh)
+case "$dump" in *.dump.gpg) ;; *) exit 1 ;; esac
+if grep -aq PGDMP "$dump"; then echo "The backup is not encrypted" >&2; exit 1; fi
+sh scripts/backup-age.sh
 test ! -e "$BACKUP_DIR/projectboard-expired.dump"
 test ! -e "$BACKUP_DIR/projectboard-expired.dump.sha256"
 test -e "$BACKUP_DIR/keep.txt"

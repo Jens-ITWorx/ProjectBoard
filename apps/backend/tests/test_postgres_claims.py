@@ -65,7 +65,7 @@ def test_concurrent_claim_and_journal(monkeypatch):
             db.add(ProjectRepository(project_id=pid,repository_id=rid))
             db.add(WebhookDelivery(repository_id=rid,delivery_id="delivery-1",event="push"))
         monkeypatch.setattr(reconcile,"session_factory",lambda:factory)
-        monkeypatch.setattr(reconcile,"GiteaProvider",lambda:SimpleNamespace(base="https://git.example"))
+        monkeypatch.setattr(reconcile,"GiteaProvider",lambda:SimpleNamespace(base="https://git.example",token="fixture"))
         monkeypatch.delenv("GITHUB_TOKEN",raising=False)
         def failed(*args, **kwargs):
             raise ValueError("temporary failure")
@@ -89,7 +89,14 @@ def test_concurrent_claim_and_journal(monkeypatch):
             db.add(i);db.flush();iid=i.id
         monkeypatch.setattr(integration_sync,"session_factory",lambda:factory)
         monkeypatch.setattr(integration_worker,"session_factory",lambda:factory)
-        monkeypatch.setattr(integration_sync,"fetch",lambda *args:[EventInput(external_id="finding-1",kind="finding",title="Test finding")])
+        finding = EventInput(external_id="finding-1", kind="finding", title="Test finding")
+        def poll(*args, packed):
+            assert packed
+            result = integration_sync.PackedPoll()
+            result.append_encoded(finding.model_dump_json().encode())
+            result.append_encoded(finding.model_copy(update={"title": "duplicate"}).model_dump_json().encode())
+            return result
+        monkeypatch.setattr(integration_sync, "fetch", poll)
         assert integration_sync.synchronize(iid)["accepted"]==1
         assert integration_sync.synchronize(iid)["accepted"]==0
         assert integration_worker.process_one()
@@ -97,7 +104,32 @@ def test_concurrent_claim_and_journal(monkeypatch):
         with factory() as db:
             event=db.scalar(select(IntegrationEvent).where(IntegrationEvent.integration_id==iid))
             assert event.state=="processed" and event.attempts==1
+            assert event.payload == finding.model_dump()
             assert "ecosystem_event" in set(db.scalars(select(ContextChange.entity).where(ContextChange.project_id==pid)))
+        # Invalid last segment must roll back all earlier inserts.
+        from sqlalchemy.exc import DBAPIError
+        now = datetime.now(timezone.utc)
+        block = integration_sync.PackedPoll()
+        try:
+            for n in range(512):
+                block.append_encoded(finding.model_copy(update={"external_id": str(n)}).model_dump_json().encode())
+            block.append_encoded(b"invalid")
+            with pytest.raises(DBAPIError):
+                integration_sync._publish(factory, iid, "repopulse", now, block)
+        finally:
+            block.close()
+        with factory.begin() as db:
+            assert len(list(db.scalars(select(IntegrationEvent.id)))) == 1
+            for n in range(3):
+                db.add(IntegrationEvent(integration_id=iid, external_id=f"batch-{n}", kind="finding",
+                       payload={"order": n}, received_at=now, next_attempt=now+timedelta(seconds=n-10)))
+        with monkeypatch.context() as patch:
+            patch.setattr(integration_worker, "_deliver", lambda *args: pytest.fail("unexpected fallback"))
+            assert integration_worker.process_batch() == 3
+        with factory() as db:
+            records = db.scalars(select(ContextChange.record).where(
+                ContextChange.project_id == pid, ContextChange.entity == "ecosystem_event").order_by(ContextChange.seq))
+            assert [r["payload"]["order"] for r in records if "order" in r["payload"]] == [0, 1, 2]
         from projectboard.integration_models import SyncRun
         from projectboard import integration_routes
         from projectboard.main import app
@@ -159,6 +191,37 @@ def test_concurrent_claim_and_journal(monkeypatch):
         with factory() as db:
             assert db.get(RecurringSchedule, schedule_id).next_due == date(2026, 12, 8)
             assert len(list(db.scalars(select(Task.id).where(Task.project_id == pid, Task.title == "Repeat restore")))) == 1
+
+        # PB-2101: taking an agent's access away waits for the projects it works in before it touches the agent. A claim
+        # or heartbeat holds the project and then asks for the agent; the other order would be a deadlock.
+        import time
+        from uuid import uuid4
+        from sqlalchemy import text
+        with factory() as db, db.begin():
+            wid = db.get(Project, pid).workspace_id
+            db.add(Membership(workspace_id=wid, subject="boss", role="owner"))
+            worker = Agent(workspace_id=wid, subject="agent-c", permission="claim")
+            held = Task(project_id=pid, number=900, title="Held")
+            db.add_all([worker, held])
+            db.flush()
+            db.add(Lease(task_id=held.id, agent_id=worker.id, token=uuid4(), expires_at=datetime.now(timezone.utc) + timedelta(minutes=5)))
+            worker_id, held_id = worker.id, held.id
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with factory() as db, db.begin():
+                db.scalar(select(Project).where(Project.id == pid).with_for_update())
+                body = agent_routes.Registration(subject="agent-c", permission="disabled")
+                revoked = pool.submit(agent_routes.register, wid, body, "boss")
+                for _ in range(100):
+                    if db.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted")):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise AssertionError("The registration should wait for the project")
+                db.execute(text("SET LOCAL lock_timeout = '3s'"))
+                assert db.scalar(select(Agent.permission).where(Agent.id == worker_id).with_for_update()) == "claim"
+            assert revoked.result(timeout=10)["permission"] == "disabled"
+        with factory() as db:
+            assert db.get(Lease, held_id) is None
     finally:
         command.downgrade(config,"base")
         engine.dispose()

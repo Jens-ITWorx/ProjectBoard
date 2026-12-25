@@ -11,10 +11,14 @@ class Agent(Base):
     workspace_id:Mapped[UUID]=mapped_column(ForeignKey("workspace.id"))
     subject:Mapped[str]=mapped_column(String(255))
     permission:Mapped[str]=mapped_column(String(16))
+    name:Mapped[str|None]=mapped_column(String(100),nullable=True)
     project_ids: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     managed_membership: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # PB-2002: which unassigned tasks a Hermes worker may take: every one, or only those labelled hermes-auto.
+    task_mode: Mapped[str] = mapped_column(String(16), default="all", server_default="all")
 
 class Lease(Base):
+    claim_snapshot: Mapped[str | None] = mapped_column(String(64))
     __tablename__="task_lease"
     task_id:Mapped[UUID]=mapped_column(ForeignKey("task.id"),primary_key=True)
     agent_id:Mapped[UUID]=mapped_column(ForeignKey("agent.id"))

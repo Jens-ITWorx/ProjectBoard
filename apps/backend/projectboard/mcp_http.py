@@ -3,7 +3,7 @@ import os
 from urllib.parse import urlsplit
 import httpx
 from starlette.responses import JSONResponse
-from .mcp_server import mcp,request_token,upstream_tls
+from .mcp_server import mcp,request_subject,request_token,upstream_tls
 
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 # Some clients, ChatGPT among them, also probe the root form of RFC 9728 discovery.
@@ -68,8 +68,12 @@ class AuthenticatedMCP:
             if result.status_code in (401, 403): return await reject(401)
             if result.status_code!=200: return await reject(503)
         except (httpx.HTTPError, OSError): return await reject(503)
-        token=request_token.set(auth[7:])
+        try: subject=result.json().get("subject")
+        except (ValueError, AttributeError): subject=None  # only decides which tools are listed
+        token,caller=request_token.set(auth[7:]),request_subject.set(subject)
         try: await self.app(scope,receive,send)
-        finally: request_token.reset(token)
+        finally:
+            request_token.reset(token)
+            request_subject.reset(caller)
 
 app=AuthenticatedMCP(mcp.streamable_http_app())

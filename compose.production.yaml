@@ -1,0 +1,11 @@
+# PB-2104: append this layer in production. The per-integration settings live outside the release checkout, so a new
+# revision can never start without them: Compose refuses to run when the variable or the file is missing.
+services:
+  api:
+    env_file:
+      - path: ${INTEGRATION_ENV_FILE:?Set the absolute path of the integration settings outside the release folder}
+        required: true
+  integration-worker:
+    env_file:
+      - path: ${INTEGRATION_ENV_FILE:?Set the absolute path of the integration settings outside the release folder}
+        required: true

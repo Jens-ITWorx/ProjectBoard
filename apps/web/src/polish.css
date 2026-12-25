@@ -1,0 +1,322 @@
+.work-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 12px;
+}
+.work-lists {
+  display: grid;
+  gap: 20px;
+  max-width: 980px;
+  overflow-wrap: anywhere;
+  animation: work-in 180ms ease-out;
+}
+.work-lists section {
+  min-width: 0;
+}
+.work-lists h2 {
+  margin-bottom: 10px;
+}
+.work-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color 140ms;
+}
+.work-item:hover,
+.work-item:focus-visible {
+  background: var(--surface-2);
+}
+@keyframes work-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .palette-hint {
+    display: none;
+  }
+  .work-item {
+    flex-wrap: wrap;
+  }
+  .work-nav .btn,
+  .more-sheet .side-link {
+    min-height: 44px;
+  }
+  .task-table:not(.has-selection) tr:not(:hover):not(:focus-within) .select-cell input {
+    opacity: 1;
+  }
+  .tabs .tab {
+    min-height: 42px;
+  }
+  .side-actions .btn,
+  .project-actions .btn {
+    min-height: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-lists {
+    animation: none;
+  }
+}
+:root[data-motion="off"] .work-lists {
+  animation: none;
+}
+
+.work-help {
+  margin: 12px 0 18px;
+  max-width: 65ch;
+}
+.work-help summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.work-help p {
+  margin-block: 8px;
+}
+
+.all-finished::before {
+  content: "✓";
+  display: inline-block;
+  margin-inline-end: 0.4rem;
+  color: var(--success);
+  animation: affirm-done 290ms ease-out;
+}
+@keyframes affirm-done {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+  }
+}
+.tabs .tab {
+  transition:
+    color 140ms,
+    background-color 140ms,
+    border-color 160ms;
+}
+[role="tabpanel"] {
+  animation: work-in 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [role="tabpanel"],
+  .all-finished::before {
+    animation: none;
+  }
+}
+
+/* PB-1904: keep planning controls reachable with long names or small screens. */
+.plan-filter,
+.weekly,
+.plan-row,
+.estimate,
+.why,
+.weekly > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.plan-filter,
+.weekly,
+.work-lists details,
+.plan-link {
+  margin-block: 12px;
+}
+.plan-filter input,
+.plan-filter select,
+.estimate input {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 7px;
+  min-height: 38px;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.estimate input {
+  width: 5.5rem;
+}
+.estimate {
+  font-size: 0.92em;
+}
+.plan-filter [aria-pressed="true"],
+.work-lists summary:hover,
+.work-item:active {
+  background: var(--surface-2);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.work-lists summary {
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+.plan-row .work-item {
+  flex: 1 1 270px;
+  min-width: 0;
+}
+.plan-row .meta {
+  display: block;
+}
+.plan-row .why {
+  flex-basis: 100%;
+  margin-inline-start: 12px;
+  color: var(--muted);
+}
+.plan-row .why:empty {
+  display: none;
+}
+.weekly {
+  padding: 14px;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+.weekly h2,
+.weekly small {
+  flex-basis: 100%;
+}
+.weekly > div {
+  flex: 1 1 135px;
+}
+.weekly meter,
+.work-lists meter {
+  max-width: 100%;
+  height: 14px;
+  accent-color: var(--accent);
+}
+.plan-today {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 12px;
+}
+.work-lists section,
+.work-lists details {
+  overflow-wrap: anywhere;
+}
+@keyframes settle-view {
+  from {
+    transform: translateY(3px);
+    opacity: 0.88;
+  }
+}
+@keyframes favorite-mark {
+  50% {
+    transform: scale(1.16) rotate(-8deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  main > h1,
+  .weekly,
+  .plan-row,
+  .work-lists details[open] > .plan-link {
+    animation: settle-view 155ms ease-out;
+  }
+  button[aria-pressed="true"] .lucide-star {
+    animation: favorite-mark 190ms ease-out;
+  }
+  .bottom-link[aria-current="page"] svg {
+    animation: settle-view 170ms ease-out;
+  }
+  .btn,
+  .side-link,
+  .bottom-link,
+  .work-item {
+    transition:
+      background-color 0.15s,
+      color 0.15s,
+      box-shadow 0.15s;
+  }
+  .btn:active {
+    transform: translateY(1px);
+  }
+}
+@media (max-width: 700px) {
+  .settings .tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .settings .tabs .tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .plan-filter > input[type="search"],
+  .plan-filter select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .plan-filter :is(button, input, select),
+  .estimate input,
+  .bulk-bar :is(button, select, input:not([type="checkbox"])) {
+    min-height: 44px;
+  }
+  .plan-row .estimate {
+    margin-inline: 12px;
+    justify-content: space-between;
+    flex: 1 1 auto;
+  }
+  .plan-row:has(.estimate) {
+    border-bottom: 1px solid var(--border);
+    padding-block: 8px;
+  }
+  .work-item {
+    gap: 6px;
+    padding: 10px 4px;
+  }
+  .bulk-bar {
+    max-height: 48dvh;
+    overflow-y: auto;
+  }
+  .work-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+  .work-nav .btn {
+    padding-inline: 4px;
+    white-space: normal;
+  }
+}
+
+.work-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  max-width: 860px;
+  text-align: center;
+  margin: 14px 0;
+}
+.work-month strong {
+  padding-block: 6px;
+  color: var(--muted);
+}
+.work-month .btn {
+  min-width: 0;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  padding: 2px;
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.work-month b {
+  background: var(--text);
+  color: var(--surface);
+  border-radius: 8px;
+  font-size: 12px;
+  padding-inline: 5px;
+}
+.work-month [aria-current="date"],
+.work-month .btn:hover {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}

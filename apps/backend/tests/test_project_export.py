@@ -1,8 +1,15 @@
+import os
 from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
 from test_core_api import client
 
-from projectboard import core, project_export
+from projectboard import core, project_export, request_context
 from projectboard.agent_models import Agent, Lease
 from projectboard.integration_models import Integration, IntegrationEvent
 from projectboard.models import Membership, Workspace
@@ -58,3 +65,29 @@ def test_full_project_export_scopes_data_and_omits_credentials(client, monkeypat
     from projectboard.main import app
     app.dependency_overrides[identity] = lambda: "viewer"
     assert browser.get(base + "/export").status_code == 403
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="Dedicated PostgreSQL required")
+def test_export_snapshot_precedes_actor_query_and_resets_on_return(monkeypatch):
+    engine = create_engine(os.environ["TEST_DATABASE_URL"], pool_size=1, max_overflow=0)
+    factory = sessionmaker(bind=engine)
+    monkeypatch.setattr(project_export, "session_factory", lambda: factory)
+    monkeypatch.setattr(request_context, "current", lambda: {"subject": "export-owner"})
+
+    def check_snapshot(db, pid, subject, roles):
+        assert db.scalar(text("SHOW transaction_isolation")) == "repeatable read"
+        assert db.scalar(text("SHOW transaction_read_only")) == "on"
+        assert db.scalar(text("SELECT current_setting('projectboard.actor')")) == subject
+        raise HTTPException(status_code=404)
+
+    monkeypatch.setattr(project_export, "get_project", check_snapshot)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            project_export.export_project(uuid4(), "export-owner")
+        assert exc.value.status_code == 404
+        with engine.connect() as conn:
+            assert conn.scalar(text("SHOW transaction_read_only")) == "off"
+            assert conn.scalar(text("SHOW transaction_isolation")) == engine.dialect.default_isolation_level.lower()
+            assert not conn.scalar(text("SELECT current_setting('projectboard.actor', true)"))
+    finally:
+        engine.dispose()

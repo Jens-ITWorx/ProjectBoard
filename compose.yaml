@@ -1,9 +1,32 @@
+# PB-2104: shared limits and rights. Every service runs as a non-root user, without capabilities and on a read-only
+# root filesystem; only the paths under tmpfs and the volumes are writable. Memory limits can be raised in .env.
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 512
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+# Heartbeat and overdue reports for `python -m projectboard.worker_health`, plus room for spooled provider pages.
+x-worker-tmpfs: &worker-tmpfs
+  - /run/projectboard:uid=10001,gid=10001,mode=0700,size=1m
+  - /tmp:mode=1777,size=256m
+
 services:
   db:
+    <<: *hardening
     restart: unless-stopped
+    stop_grace_period: 60s
     build:
       context: ./deploy
       dockerfile: postgres.Dockerfile
+    mem_limit: ${DB_MEMORY_LIMIT:-2g}
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=3775,size=1m
+      - /tmp:mode=1777,size=64m
     environment:
       POSTGRES_DB: projectboard
       POSTGRES_USER: projectboard
@@ -16,8 +39,11 @@ services:
       timeout: 3s
       retries: 10
   migrate:
+    <<: *hardening
     build: ./apps/backend
     command: ["python", "-m", "projectboard.migrate"]
+    mem_limit: 512m
+    tmpfs: ["/tmp:mode=1777,size=64m"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?Set POSTGRES_RUNTIME_PASSWORD}
@@ -25,24 +51,38 @@ services:
       db:
         condition: service_healthy
   api:
+    <<: *hardening
     restart: unless-stopped
     build: ./apps/backend
+    mem_limit: ${API_MEMORY_LIMIT:-1g}
+    # Project exports are spooled here, so it bounds the largest archive.
+    tmpfs: ["/tmp:mode=1777,size=512m"]
+    # Per-integration settings (see docs/INTEGRATIONS.md). compose.production.yaml makes this file mandatory.
     env_file:
-      - path: ./integration-secrets.env
+      - path: ${INTEGRATION_ENV_FILE:-./integration-secrets.env}
         required: false
     environment:
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      PROJECTBOARD_TIME_ZONE: ${PROJECTBOARD_TIME_ZONE:-Europe/Brussels}
+      PROJECTBOARD_INTEGRATION_STALE_AFTER: ${PROJECTBOARD_INTEGRATION_STALE_AFTER:-3600}
       GITEA_BASE_URL: ${GITEA_BASE_URL:-}
       VERIFICATION_REQUIRED_CI_CONTEXTS: ${VERIFICATION_REQUIRED_CI_CONTEXTS:-}
       VERIFICATION_CI_REPOSITORY_CONTEXTS: ${VERIFICATION_CI_REPOSITORY_CONTEXTS-}
+      # Hermes hands work over with the typed protocol; free text without evidence is rejected.
+      HERMES_TYPED_HANDOFF_REQUIRED: ${HERMES_TYPED_HANDOFF_REQUIRED:-true}
+      HERMES_EXECUTION_QUEUE_HOURS: ${HERMES_EXECUTION_QUEUE_HOURS:-24}
+      PROJECTBOARD_AGENT_DAILY_TASKS: ${PROJECTBOARD_AGENT_DAILY_TASKS:-50}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITEA_TOKEN: ${GITEA_TOKEN:-}
       GITEA_OPERATOR_SUBJECTS: ${GITEA_OPERATOR_SUBJECTS:-}
       GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
       OIDC_DELEGATED_CLIENTS: ${OIDC_DELEGATED_CLIENTS:-}
+      OIDC_AUTHORIZED_PARTIES: ${OIDC_AUTHORIZED_PARTIES:-}
+      # Repeats the default of the image: a name without a value would remove that default instead of keeping it.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -52,18 +92,29 @@ services:
       timeout: 6s
       retries: 5
   web:
+    <<: *hardening
     restart: unless-stopped
     build:
       context: ./apps/web
       args:
         VITE_OIDC_ISSUER: ${OIDC_ISSUER:-}
         VITE_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+        VITE_TIME_ZONE: ${PROJECTBOARD_TIME_ZONE:-Europe/Brussels}
+    mem_limit: 256m
+    # nginx keeps its pid file and all temporary files here.
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
     depends_on:
       api:
         condition: service_healthy
     ports:
       - "127.0.0.1:${PROJECTBOARD_PORT:-18080}:8080"
   repository-worker:
+    <<: *hardening
     restart: unless-stopped
     stop_grace_period: 60s
     healthcheck:
@@ -75,6 +126,8 @@ services:
     build: ./apps/backend
     command: ["python", "-m", "projectboard.reconcile"]
     profiles: ["repository-sync"]
+    mem_limit: ${WORKER_MEMORY_LIMIT:-768m}
+    tmpfs: *worker-tmpfs
     environment:
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
       GITEA_BASE_URL: ${GITEA_BASE_URL:-}
@@ -82,14 +135,17 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITEA_SYNC_INTERVAL: ${GITEA_SYNC_INTERVAL:-300}
       GITEA_ISSUE_TOKEN: ${GITEA_ISSUE_TOKEN:-}
+      GITEA_ISSUE_BOT: ${GITEA_ISSUE_BOT:-}
       GITEA_ISSUE_SYNC_INTERVAL: ${GITEA_ISSUE_SYNC_INTERVAL:-60}
     depends_on:
       migrate:
         condition: service_completed_successfully
   integration-worker:
+    <<: *hardening
     restart: unless-stopped
     stop_grace_period: 60s
     healthcheck:
+      # Unhealthy without a recent heartbeat, and also while enabled integrations have had no run for too long.
       test: ["CMD", "python", "-m", "projectboard.worker_health", "integration"]
       interval: 30s
       timeout: 5s
@@ -97,11 +153,19 @@ services:
       start_period: 120s
     build: ./apps/backend
     env_file:
-      - path: ./integration-secrets.env
+      - path: ${INTEGRATION_ENV_FILE:-./integration-secrets.env}
         required: false
     command: ["python", "-m", "projectboard.integration_worker"]
+    mem_limit: ${WORKER_MEMORY_LIMIT:-768m}
+    tmpfs: *worker-tmpfs
     environment:
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set RUNTIME_DATABASE_URL}
+      # This worker also creates the recurring tasks, on the same calendar day as the API.
+      PROJECTBOARD_TIME_ZONE: ${PROJECTBOARD_TIME_ZONE:-Europe/Brussels}
+      PROJECTBOARD_INTEGRATION_STALE_AFTER: ${PROJECTBOARD_INTEGRATION_STALE_AFTER:-3600}
+      # Days of machine-written history to keep; 0 keeps everything (docs/MAINTENANCE.md).
+      PROJECTBOARD_CONTEXT_RETENTION_DAYS: ${PROJECTBOARD_CONTEXT_RETENTION_DAYS:-0}
+      PROJECTBOARD_SYNC_RUN_RETENTION_DAYS: ${PROJECTBOARD_SYNC_RUN_RETENTION_DAYS:-0}
     depends_on:
       migrate:
         condition: service_completed_successfully

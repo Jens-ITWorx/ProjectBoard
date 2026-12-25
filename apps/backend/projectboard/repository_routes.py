@@ -2,11 +2,12 @@ from uuid import UUID
 import os
 import httpx
 from fastapi import APIRouter,Depends,HTTPException,Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from . import responses as out
 from .auth import identity
 from .database import session_factory
 from .workspaces import require_membership, require_human
-from .core import get_project,READ,WRITE
+from .core import get_project,READ
 from .models import Workspace
 from .repository_models import Repository,ProjectRepository
 from .git_provider import GiteaProvider
@@ -14,6 +15,7 @@ from .github_provider import GitHubProvider
 from typing import Literal
 
 router=APIRouter(prefix="/api/v1")
+MANAGERS={"owner","admin"}
 
 def provider_access(subject,kind='gitea'):
     # Global credential is deliberately restricted to explicitly configured operators.
@@ -25,15 +27,17 @@ def provider_access(subject,kind='gitea'):
         raise HTTPException(503,"Provider not configured") from None
 
 def data(r):
-    return {"id":r.id,"provider":r.provider,"full_name":r.full_name,"default_branch":r.default_branch,"private":r.private}
+    return {"id":r.id,"provider":r.provider,"full_name":r.full_name,"default_branch":r.default_branch,"private":r.private,
+            "synced_at":r.synced_at,"last_error":r.last_error,"last_error_status":r.last_error_status,
+            "sync_failures":r.sync_failures,"next_sync_at":r.sync_after}
 
-@router.get("/workspaces/{wid}/repositories")
+@router.get("/workspaces/{wid}/repositories", responses=out.returns(list[out.RepositoryOut]))
 def repositories(wid:UUID,subject:str=Depends(identity),offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=100)):
     with session_factory()() as db:
         require_membership(db,wid,subject,READ)
         return [data(r) for r in db.scalars(select(Repository).where(Repository.workspace_id==wid).order_by(Repository.id).offset(offset).limit(limit))]
 
-@router.post("/workspaces/{wid}/repositories/sync")
+@router.post("/workspaces/{wid}/repositories/sync", responses=out.returns(out.RepositorySync))
 def sync(wid:UUID,subject:str=Depends(identity),page:int=Query(1,ge=1,le=1000),kind:Literal['gitea','github']='gitea'):
     with session_factory()() as db:
         require_membership(db,wid,subject,{"owner","admin"})
@@ -54,23 +58,25 @@ def sync(wid:UUID,subject:str=Depends(identity),page:int=Query(1,ge=1,le=1000),k
                 db.add(r)
             for k in ("full_name","default_branch","private"):
                 setattr(r,k,row[k])
+            if r.sync_failures:
+                # The provider lists it again for this token, so do not wait out the backoff.
+                r.sync_failures,r.sync_after=0,None
         return {"processed":len(rows),"next_page":page+1 if len(rows)==50 else None}
 
-@router.get("/projects/{pid}/repositories")
-def linked(pid:UUID,subject:str=Depends(identity),offset:int=Query(0,ge=0),limit:int|None=Query(None,ge=1,le=100)):
+@router.get("/projects/{pid}/repositories", responses=out.returns(list[out.RepositoryOut]))
+def linked(pid:UUID,subject:str=Depends(identity),offset:int=Query(0,ge=0),limit:int=Query(500,ge=1,le=500)):
     with session_factory()() as db:
         p=get_project(db,pid,subject,READ)
         query = (select(Repository).join(ProjectRepository)
                  .where(ProjectRepository.project_id==pid, Repository.workspace_id==p.workspace_id)
-                 .order_by(Repository.id).offset(offset))
-        if limit is not None:
-            query = query.limit(limit)
+                 .order_by(Repository.id).offset(offset).limit(limit))
         return [data(r) for r in db.scalars(query)]
 
-@router.put("/projects/{pid}/repositories/{rid}")
+@router.put("/projects/{pid}/repositories/{rid}", responses=out.returns(out.RepositoryOut))
 def link(pid:UUID,rid:UUID,subject:str=Depends(identity)):
+    """Linking lets agents read the repository with the administrator's token, so only owners and admins decide that."""
     with session_factory()() as db,db.begin():
-        p=get_project(db,pid,subject,WRITE,True)
+        p=get_project(db,pid,subject,MANAGERS,True)
         require_human(db,p.workspace_id,subject)
         if p.status=="archived": raise HTTPException(409,"Project archived")
         r=db.scalar(select(Repository).where(Repository.id==rid,Repository.workspace_id==p.workspace_id))
@@ -82,7 +88,7 @@ def link(pid:UUID,rid:UUID,subject:str=Depends(identity)):
 @router.delete("/projects/{pid}/repositories/{rid}",status_code=204)
 def unlink(pid:UUID,rid:UUID,subject:str=Depends(identity)):
     with session_factory()() as db,db.begin():
-        p=get_project(db,pid,subject,WRITE,True)
+        p=get_project(db,pid,subject,MANAGERS,True)
         require_human(db,p.workspace_id,subject)
         if p.status=="archived": raise HTTPException(409,"Project archived")
         row=db.get(ProjectRepository,(pid,rid))
@@ -91,7 +97,23 @@ def unlink(pid:UUID,rid:UUID,subject:str=Depends(identity)):
         sync=db.get(IssueSync,pid)
         if sync is not None and sync.repository_id==rid: db.delete(sync)
 
-@router.get("/projects/{pid}/repository-activity")
+@router.get("/projects/{pid}/repositories/{rid}/commits", responses=out.returns(list[out.CommitOut]))
+def commits(pid:UUID,rid:UUID,subject:str=Depends(identity),q:str=Query("",max_length=100),limit:int=Query(30,ge=1,le=100)):
+    """PB-1301: commits the repository sync stored for a linked repository, to pick a SHA instead of pasting one.
+    The sync keeps no commit dates, so this is a search over known commits, not a recency list."""
+    from .activity_models import RepositoryActivity
+    with session_factory()() as db:
+        p=get_project(db,pid,subject,READ)
+        if db.scalar(select(Repository.id).join(ProjectRepository).where(Repository.id==rid,Repository.workspace_id==p.workspace_id,ProjectRepository.project_id==pid)) is None:
+            raise HTTPException(404,"Linked repository not found")
+        query=select(RepositoryActivity.external_id,RepositoryActivity.title).where(RepositoryActivity.repository_id==rid,RepositoryActivity.kind=="commits")
+        text=q.strip()
+        if text:
+            escaped=text.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")
+            query=query.where(or_(RepositoryActivity.external_id.ilike(escaped+"%",escape="\\"),RepositoryActivity.title.ilike("%"+escaped+"%",escape="\\")))
+        return [{"sha":sha,"message":title.split("\n",1)[0]} for sha,title in db.execute(query.order_by(RepositoryActivity.title,RepositoryActivity.external_id).limit(limit))]
+
+@router.get("/projects/{pid}/repository-activity", responses=out.returns(list[out.RepositoryActivityOut]))
 def activity(pid:UUID,subject:str=Depends(identity),limit:int=Query(100,ge=1,le=100),offset:int=Query(0,ge=0)):
     import re
     from .activity_models import RepositoryActivity
